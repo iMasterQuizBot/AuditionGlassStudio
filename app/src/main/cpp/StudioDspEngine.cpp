@@ -38,6 +38,10 @@ public:
         bgmTrack.clear();
     }
 
+    void setLooping(bool loop) {
+        isLooping.store(loop);
+    }
+
     void updateParams(const StudioDspParams& newParams) {
         std::lock_guard<std::mutex> lock(paramMutex);
         currentParams = newParams;
@@ -136,13 +140,18 @@ public:
         size_t pos = playhead.load();
         size_t total = vocalTrack.size();
         bool hasBgm = !bgmTrack.empty();
+        bool loop = isLooping.load();
 
         for (int32_t i = 0; i < numFrames; ++i) {
             if (pos >= total) {
-                pos = 0;
-                isPlaying.store(false);
-                std::fill(out + i * 2, out + numFrames * 2, 0.0f);
-                break;
+                if (loop) {
+                    pos = 0;
+                } else {
+                    pos = 0;
+                    isPlaying.store(false);
+                    std::fill(out + i * 2, out + numFrames * 2, 0.0f);
+                    break;
+                }
             }
             float vocal = dspChain.processVocalSample(vocalTrack[pos], &meters);
             float finalSample = hasBgm ? dspChain.mixWithBgm(vocal, bgmTrack[pos % bgmTrack.size()]) : vocal;
@@ -163,6 +172,7 @@ private:
     StudioDspParams currentParams;
     std::atomic<bool> paramsDirty{false};
     std::atomic<bool> isPlaying{false};
+    std::atomic<bool> isLooping{false};
     std::atomic<size_t> playhead{0};
     int sampleRate = 48000;
 
@@ -202,6 +212,11 @@ Java_com_studio_auditionglass_NativeAudioEngine_loadBgmPcm(JNIEnv* env, jobject,
 JNIEXPORT void JNICALL
 Java_com_studio_auditionglass_NativeAudioEngine_clearBgm(JNIEnv*, jobject) {
     if (gEngine) gEngine->clearBgm();
+}
+
+JNIEXPORT void JNICALL
+Java_com_studio_auditionglass_NativeAudioEngine_setLooping(JNIEnv*, jobject, jboolean loop) {
+    if (gEngine) gEngine->setLooping(loop == JNI_TRUE);
 }
 
 JNIEXPORT jboolean JNICALL
