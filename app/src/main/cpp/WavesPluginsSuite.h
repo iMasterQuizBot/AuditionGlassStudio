@@ -20,7 +20,7 @@ struct StudioDspParams {
     bool eqEnabled = false;
     float eqGainDb[8] = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
 
-    // 3. Split-Band De-Esser
+    // 3. Split-Band De-Esser ('S', 'Sh', 'स', 'श')
     bool deEsserEnabled = false;
     float deEsserFreqHz = 6500.0f;
     float deEsserAmount = 0.45f;
@@ -38,20 +38,20 @@ struct StudioDspParams {
     float airAmount = 0.45f;
     float tubeWarmth = 0.35f;
 
-    // 6. Deep Voice & Sub-Bass Resonator (Bigg Boss / Trailer)
+    // 6. Deep Voice & Sub-Bass Resonator
     bool deepVoiceEnabled = false;
-    float deepSubAmount = 0.50f;       // 0.0 to 2.0 (Sub-harmonic bass)
-    float deepChestDb = 6.0f;          // 0dB to +18dB (95Hz Chest Boom)
+    float deepSubAmount = 0.50f;
+    float deepChestDb = 6.0f;
 
     // 7. Bigg Boss Ultra-Crisp Air & Presence
     bool crispAirEnabled = false;
-    float crispPresence = 0.50f;       // 0.0 to 2.0 (4.2kHz Bite)
-    float crispAir = 0.60f;            // 0.0 to 2.0 (12kHz+ Silk Air)
+    float crispPresence = 0.50f;
+    float crispAir = 0.60f;
 
     // 8. Analog Tape Saturation & Stereo Body
     bool tapeEnabled = false;
-    float tapeDrive = 0.40f;           // 0.0 to 2.0
-    float stereoWidth = 0.35f;         // 0.0 to 1.0 (Haas Stereo Widener)
+    float tapeDrive = 0.40f;
+    float stereoWidth = 0.35f;
 
     // 9. H-Reverb & Stereo Delay
     bool reverbEnabled = false;
@@ -65,7 +65,29 @@ struct StudioDspParams {
     float masterGainDb = 0.0f;
     float limiterCeilingDb = -0.3f;
 
-    // 11. Multi-Track BGM & Auto-Ducking
+    // 11. NEW: De-Breath (Breath Removal)
+    bool deBreathEnabled = false;
+    float deBreathAmount = 0.65f;       // 0.0 to 1.0
+    float deBreathSensitivity = 0.50f;  // 0.0 to 1.0
+
+    // 12. NEW: De-Plosive ('P', 'F', 'B' / 'प', 'फ', 'ब' Burst Removal)
+    bool dePlosiveEnabled = false;
+    float dePlosiveAmount = 0.70f;      // 0.0 to 1.0
+
+    // 13. NEW: De-Reverb (Room Echo Tail Suppressor)
+    bool deReverbEnabled = false;
+    float deReverbAmount = 0.55f;       // 0.0 to 1.0
+
+    // 14. NEW: Mouth De-Clicker
+    bool deClickEnabled = false;
+    float deClickAmount = 0.60f;        // 0.0 to 1.0
+
+    // 15. NEW: Speech Volume Leveler (Auto Audio Corrector / Broadcast AGC)
+    bool speechLevelerEnabled = false;
+    float speechLevelerTargetDb = -14.0f;
+    float speechLevelerStrength = 0.65f;
+
+    // 16. Multi-Track BGM & Auto-Ducking
     float vocalVolume = 1.0f;
     float bgmVolume = 0.35f;
     bool autoDuckEnabled = true;
@@ -156,7 +178,6 @@ private:
     double z1 = 0.0, z2 = 0.0;
 };
 
-// 4-Band Real-Time Spectral Noise Suppressor
 class MultiBandSpectralDenoiser {
 public:
     void prepare(double sr) {
@@ -271,7 +292,7 @@ public:
         reverb.prepare(sr);
         delayBuffer.assign(static_cast<size_t>(sr * 1.0), 0.0);
         delayWriteIdx = 0;
-        haasBuffer.assign(static_cast<size_t>(sr * 0.015), 0.0); // 15ms Haas Stereo Widener
+        haasBuffer.assign(static_cast<size_t>(sr * 0.015), 0.0);
         haasIdx = 0;
 
         airFilter.setHighPass(sr, 7000.0, 0.707);
@@ -279,6 +300,11 @@ public:
         subInputLp.setLowPass(sr, 165.0, 0.707);
         subOutputLp.setLowPass(sr, 95.0, 0.9);
         subOutputHp.setHighPass(sr, 42.0, 0.707);
+
+        // New Adobe Audition Restoration Filters
+        plosiveLp.setLowPass(sr, 150.0, 0.8);
+        breathBand.setBandPass(sr, 2800.0, 1.0);
+        voiceFundBand.setBandPass(sr, 260.0, 1.2);
         resetState();
     }
 
@@ -297,12 +323,20 @@ public:
         crispPresenceEq.reset();
         crispAirHpf.reset();
         crispAirShelf.reset();
+        plosiveLp.reset();
+        breathBand.reset();
+        voiceFundBand.reset();
         reverb.reset();
         std::fill(delayBuffer.begin(), delayBuffer.end(), 0.0);
         std::fill(haasBuffer.begin(), haasBuffer.end(), 0.0);
+
         gateEnv = 0.0; gateGainSmooth = 1.0;
         compEnvDb = 0.0; deEssEnv = 0.0; limiterEnv = 1.0; duckEnv = 0.0;
         subPhaseSign = 1.0; prevLowSample = 0.0;
+        plosiveEnv = 0.0; breathAirEnv = 0.0; breathVoiceEnv = 0.0; breathGainSmooth = 1.0;
+        deRevFastEnv = 0.0; deRevSlowEnv = 0.0; deRevGainSmooth = 1.0;
+        prevSample1 = 0.0; prevSample2 = 0.0; clickLocalEnv = 0.0;
+        levelerRms = 0.02; levelerGain = 1.0;
     }
 
     void updateParameters(const StudioDspParams& p) {
@@ -340,6 +374,48 @@ public:
             return inSample * params.vocalVolume;
         }
 
+        // 0A. NEW: Mouth De-Clicker (Smooths sharp micro-transients)
+        if (params.deClickEnabled && params.deClickAmount > 0.01f) {
+            double absX = std::abs(x);
+            clickLocalEnv = clickLocalEnv * 0.992 + absX * 0.008;
+            double delta = std::abs(x - prevSample1);
+            double clickThresh = std::max(0.015, clickLocalEnv * (4.5 - params.deClickAmount * 2.5));
+            if (delta > clickThresh && absX > clickLocalEnv * 2.2) {
+                double interp = (prevSample1 + prevSample2) * 0.5;
+                x = x * (1.0 - params.deClickAmount * 0.85) + interp * (params.deClickAmount * 0.85);
+            }
+            prevSample2 = prevSample1;
+            prevSample1 = x;
+        }
+
+        // 0B. NEW: De-Plosive ('P', 'F', 'B' / 'प', 'फ', 'ब' Pop Burst Removal)
+        if (params.dePlosiveEnabled && params.dePlosiveAmount > 0.01f) {
+            double lowBlast = plosiveLp.process(x);
+            double absLow = std::abs(lowBlast);
+            plosiveEnv = (absLow > plosiveEnv) ? (plosiveEnv * 0.85 + absLow * 0.15)
+                                               : (plosiveEnv * 0.995 + absLow * 0.005);
+            if (plosiveEnv > 0.07) {
+                double excess = std::min(1.0, (plosiveEnv - 0.07) * 8.0) * params.dePlosiveAmount;
+                x -= lowBlast * excess * 0.92;
+            }
+        }
+
+        // 0C. NEW: De-Breath (Breath Removal between words)
+        if (params.deBreathEnabled && params.deBreathAmount > 0.01f) {
+            double airB = std::abs(breathBand.process(x));
+            double voiceB = std::abs(voiceFundBand.process(x));
+            breathAirEnv = breathAirEnv * 0.985 + airB * 0.015;
+            breathVoiceEnv = breathVoiceEnv * 0.985 + voiceB * 0.015;
+            // Breath signature: high airy mid-highs with very weak vocal fundamental
+            double ratio = breathAirEnv / (breathVoiceEnv + 1e-6);
+            double thresh = 1.6 - params.deBreathSensitivity * 1.1; // Lower = more sensitive
+            double targetG = (ratio > thresh && breathVoiceEnv < 0.06)
+                ? std::max(0.05, 1.0 - params.deBreathAmount * 0.92)
+                : 1.0;
+            breathGainSmooth = breathGainSmooth * 0.994 + targetG * 0.006;
+            x *= breathGainSmooth;
+        }
+
         // 1. Sub-Rumble HPF + Multi-Band Spectral Denoiser + Smooth Gate
         x = hpf.process(x);
         if (params.noiseGateEnabled) {
@@ -356,35 +432,59 @@ public:
             x *= gateGainSmooth;
         }
 
+        // 1B. NEW: De-Reverb (Room Echo Tail Suppressor)
+        if (params.deReverbEnabled && params.deReverbAmount > 0.01f) {
+            double absX = std::abs(x) + 1e-9;
+            deRevFastEnv = (absX > deRevFastEnv) ? (deRevFastEnv * 0.92 + absX * 0.08)
+                                                 : (deRevFastEnv * 0.997 + absX * 0.003);
+            deRevSlowEnv = (absX > deRevSlowEnv) ? (deRevSlowEnv * 0.995 + absX * 0.005)
+                                                 : (deRevSlowEnv * 0.9996 + absX * 0.0004);
+            double targetG = 1.0;
+            if (deRevSlowEnv > deRevFastEnv * 1.15) {
+                double tailRatio = deRevFastEnv / (deRevSlowEnv + 1e-9);
+                targetG = std::max(0.10, 1.0 - (1.0 - tailRatio) * params.deReverbAmount * 1.25);
+            }
+            deRevGainSmooth = deRevGainSmooth * 0.994 + targetG * 0.006;
+            x *= deRevGainSmooth;
+        }
+
+        // 1C. NEW: Speech Volume Leveler (Auto Audio Corrector / AGC)
+        if (params.speechLevelerEnabled && params.speechLevelerStrength > 0.01f) {
+            levelerRms = levelerRms * 0.9993 + (x * x) * 0.0007;
+            double rms = std::sqrt(levelerRms + 1e-12);
+            if (rms > 0.004) { // Only level active speech, not silence
+                double targetLin = std::pow(10.0, params.speechLevelerTargetDb / 20.0);
+                double desiredG = std::clamp(targetLin / rms, 0.25, 4.0);
+                double blendedG = 1.0 + (desiredG - 1.0) * params.speechLevelerStrength;
+                levelerGain = levelerGain * 0.9992 + blendedG * 0.0008;
+            }
+            x *= levelerGain;
+        }
+
         // 2. 8-Band Precision Parametric EQ
         if (params.eqEnabled) {
             for (int i = 0; i < 8; ++i) x = eqBands[i].process(x);
         }
 
-        // 3. Deep Voice & Sub-Bass Resonator (Bigg Boss / Film Trailer Depth)
+        // 3. Deep Voice & Sub-Bass Resonator
         if (params.deepVoiceEnabled) {
             x = deepChestEq.process(x);
             if (params.deepSubAmount > 0.01f) {
                 double low = subInputLp.process(x);
-                // Zero-crossing octave divider for natural sub-harmonic chest bass
-                if (prevLowSample <= 0.0 && low > 0.0) {
-                    subPhaseSign = -subPhaseSign;
-                }
+                if (prevLowSample <= 0.0 && low > 0.0) subPhaseSign = -subPhaseSign;
                 prevLowSample = low;
                 double subRaw = std::abs(low) * subPhaseSign;
-                double subSmooth = subOutputHp.process(subOutputLp.process(subRaw));
-                x += subSmooth * (params.deepSubAmount * 0.85);
+                x += subOutputHp.process(subOutputLp.process(subRaw)) * (params.deepSubAmount * 0.85);
             }
         }
 
-        // 4. Split-Band De-Esser (Sibilance Control)
+        // 4. Split-Band De-Esser ('S', 'Sh', 'स', 'श')
         if (params.deEsserEnabled && params.deEsserAmount > 0.01f) {
             double sib = sibilanceBand.process(x);
             double absSib = std::abs(sib);
             deEssEnv = (absSib > deEssEnv) ? (deEssEnv * 0.90 + absSib * 0.10) : (deEssEnv * 0.996 + absSib * 0.004);
             if (deEssEnv > 0.015) {
-                double reduction = std::min(0.92, (deEssEnv - 0.015) * 14.0 * params.deEsserAmount);
-                x -= sib * reduction;
+                x -= sib * std::min(0.92, (deEssEnv - 0.015) * 14.0 * params.deEsserAmount);
             }
         }
 
@@ -407,8 +507,7 @@ public:
             x = crispPresenceEq.process(x);
             if (params.crispAir > 0.01f) {
                 double ultraHighs = crispAirHpf.process(x);
-                double crispHarmonics = std::tanh(ultraHighs * (1.0 + params.crispAir * 4.0));
-                x += crispHarmonics * (params.crispAir * 0.42);
+                x += std::tanh(ultraHighs * (1.0 + params.crispAir * 4.0)) * (params.crispAir * 0.42);
                 x = crispAirShelf.process(x);
             }
         }
@@ -430,7 +529,6 @@ public:
         // 8. Analog Tape & Console Saturation
         if (params.tapeEnabled && params.tapeDrive > 0.01f) {
             double drive = 1.0 + params.tapeDrive * 3.5;
-            // Asymmetric tape curve for even + odd film harmonics
             double sat = std::tanh((x + 0.04 * x * x) * drive) / std::tanh(drive);
             x = x * 0.35 + sat * 0.65;
         }
@@ -469,7 +567,6 @@ public:
         return static_cast<float>(x);
     }
 
-    // Haas Stereo Widener for Right Channel (Makes Mono Mobile Mic sound Huge & Cinematic)
     inline float getRightChannel(float monoProcessed) {
         if (!params.tapeEnabled || params.masterBypass || params.stereoWidth < 0.01f || haasBuffer.empty()) {
             return monoProcessed;
@@ -500,9 +597,15 @@ private:
     Biquad64 sibilanceBand, airFilter, airShelf, warmthLowBand;
     Biquad64 deepChestEq, subInputLp, subOutputLp, subOutputHp;
     Biquad64 crispPresenceEq, crispAirHpf, crispAirShelf;
+    Biquad64 plosiveLp, breathBand, voiceFundBand;
     StudioReverb reverb;
     std::vector<double> delayBuffer, haasBuffer;
     size_t delayWriteIdx = 0, haasIdx = 0;
-    double gateEnv = 0.0, gateGainSmooth = 1.0, compEnvDb = 0.0, compAttackCoeff = 0.99, compReleaseCoeff = 0.999, deEssEnv = 0.0, limiterEnv = 1.0, duckEnv = 0.0;
-    double subPhaseSign = 1.0, prevLowSample = 0.0;
+
+    double gateEnv = 0.0, gateGainSmooth = 1.0, compEnvDb = 0.0, compAttackCoeff = 0.99, compReleaseCoeff = 0.999;
+    double deEssEnv = 0.0, limiterEnv = 1.0, duckEnv = 0.0, subPhaseSign = 1.0, prevLowSample = 0.0;
+    double plosiveEnv = 0.0, breathAirEnv = 0.0, breathVoiceEnv = 0.0, breathGainSmooth = 1.0;
+    double deRevFastEnv = 0.0, deRevSlowEnv = 0.0, deRevGainSmooth = 1.0;
+    double prevSample1 = 0.0, prevSample2 = 0.0, clickLocalEnv = 0.0;
+    double levelerRms = 0.02, levelerGain = 1.0;
 };
