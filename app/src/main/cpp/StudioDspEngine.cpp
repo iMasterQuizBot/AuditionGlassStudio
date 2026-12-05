@@ -276,6 +276,11 @@ Java_com_studio_auditionglass_NativeAudioEngine_updateAllParams(
     jboolean tapeEn, jfloat tapeDrive, jfloat stereoWidth,
     jboolean reverbEn, jfloat reverbMix, jfloat reverbDecay, jfloat delayMix, jfloat delayTimeMs,
     jboolean limiterEn, jfloat masterGainDb,
+    jboolean deBreathEn, jfloat deBreathAmt, jfloat deBreathSens,
+    jboolean dePlosiveEn, jfloat dePlosiveAmt,
+    jboolean deReverbEn, jfloat deReverbAmt,
+    jboolean deClickEn, jfloat deClickAmt,
+    jboolean levelerEn, jfloat levelerTargetDb, jfloat levelerStrength,
     jfloat vocalVol, jfloat bgmVol, jboolean autoDuck, jfloat duckAmt,
     jboolean masterBypass
 ) {
@@ -326,6 +331,23 @@ Java_com_studio_auditionglass_NativeAudioEngine_updateAllParams(
 
     p.limiterEnabled = limiterEn;
     p.masterGainDb = masterGainDb;
+
+    p.deBreathEnabled = deBreathEn;
+    p.deBreathAmount = deBreathAmt;
+    p.deBreathSensitivity = deBreathSens;
+
+    p.dePlosiveEnabled = dePlosiveEn;
+    p.dePlosiveAmount = dePlosiveAmt;
+
+    p.deReverbEnabled = deReverbEn;
+    p.deReverbAmount = deReverbAmt;
+
+    p.deClickEnabled = deClickEn;
+    p.deClickAmount = deClickAmt;
+
+    p.speechLevelerEnabled = levelerEn;
+    p.speechLevelerTargetDb = levelerTargetDb;
+    p.speechLevelerStrength = levelerStrength;
 
     p.vocalVolume = vocalVol;
     p.bgmVolume = bgmVol;
