@@ -3,29 +3,23 @@ package com.studio.auditionglass
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlin.math.PI
-import kotlin.math.cos
-import kotlin.math.sin
 
 object GlassPalette {
     val DeepSpaceBg = Brush.verticalGradient(
@@ -71,92 +65,47 @@ fun LiquidGlassCard(
     )
 }
 
-// Waves-Style GPU Rotary Studio Knob (Drag Up/Down to adjust smoothly)
+// 100% Responsive Precision Studio Slider (Zero Scroll Conflict, Instant Real-Time Control)
 @Composable
-fun StudioRotaryKnob(
+fun StudioEffectSlider(
     label: String,
     value: Float,
     valueRange: ClosedFloatingPointRange<Float>,
     unit: String = "",
     accentColor: Color = GlassPalette.CyanGlow,
+    enabled: Boolean = true,
     onValueChange: (Float) -> Unit
 ) {
-    val normalized = ((value - valueRange.start) / (valueRange.endInclusive - valueRange.start)).coerceIn(0f, 1f)
-
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier.width(74.dp)
-    ) {
-        Box(
-            contentAlignment = Alignment.Center,
-            modifier = Modifier
-                .size(56.dp)
-                .pointerInput(valueRange) {
-                    detectVerticalDragGestures { _, dragAmount ->
-                        val delta = (-dragAmount / 180f) * (valueRange.endInclusive - valueRange.start)
-                        onValueChange((value + delta).coerceIn(valueRange.start, valueRange.endInclusive))
-                    }
-                }
+    Column(modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Canvas(modifier = Modifier.fillMaxSize()) {
-                val strokeW = 5.dp.toPx()
-                val pad = strokeW / 2f + 2f
-                val arcSize = Size(size.width - pad * 2, size.height - pad * 2)
-
-                // Background Track
-                drawArc(
-                    color = Color.White.copy(alpha = 0.12f),
-                    startAngle = 135f,
-                    sweepAngle = 270f,
-                    useCenter = false,
-                    topLeft = Offset(pad, pad),
-                    size = arcSize,
-                    style = Stroke(width = strokeW, cap = StrokeCap.Round)
-                )
-                // Glowing Value Arc
-                drawArc(
-                    color = accentColor,
-                    startAngle = 135f,
-                    sweepAngle = 270f * normalized,
-                    useCenter = false,
-                    topLeft = Offset(pad, pad),
-                    size = arcSize,
-                    style = Stroke(width = strokeW, cap = StrokeCap.Round)
-                )
-                // Frosted Inner Dial
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(Color(0xFF1F2B44), Color(0xFF0C1220))
-                    ),
-                    radius = size.minDimension * 0.34f
-                )
-                // Indicator Needle
-                val angleRad = (135.0 + 270.0 * normalized) * PI / 180.0
-                val r = size.minDimension * 0.28f
-                val cx = size.width / 2f
-                val cy = size.height / 2f
-                drawLine(
-                    color = Color.White,
-                    start = Offset(cx, cy),
-                    end = Offset(cx + (cos(angleRad) * r).toFloat(), cy + (sin(angleRad) * r).toFloat()),
-                    strokeWidth = 2.5.dp.toPx(),
-                    cap = StrokeCap.Round
-                )
-            }
+            Text(
+                text = label,
+                color = if (enabled) GlassPalette.TextSecondary else Color.Gray,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Medium
+            )
+            Text(
+                text = "${String.format("%.1f", value)}$unit",
+                color = if (enabled) accentColor else Color.Gray,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold
+            )
         }
-        Spacer(Modifier.height(4.dp))
-        Text(
-            text = label,
-            color = GlassPalette.TextSecondary,
-            fontSize = 10.sp,
-            fontWeight = FontWeight.Medium,
-            maxLines = 1
-        )
-        Text(
-            text = "${String.format("%.1f", value)}$unit",
-            color = GlassPalette.TextPrimary,
-            fontSize = 11.sp,
-            fontWeight = FontWeight.Bold
+        Slider(
+            value = value.coerceIn(valueRange.start, valueRange.endInclusive),
+            onValueChange = onValueChange,
+            valueRange = valueRange,
+            enabled = enabled,
+            modifier = Modifier.fillMaxWidth().height(30.dp),
+            colors = SliderDefaults.colors(
+                thumbColor = accentColor,
+                activeTrackColor = accentColor,
+                inactiveTrackColor = Color.White.copy(alpha = 0.14f)
+            )
         )
     }
 }
@@ -165,7 +114,7 @@ fun StudioRotaryKnob(
 @Composable
 fun StudioLevelMeter(
     label: String,
-    level: Float, // 0.0 to 1.0
+    level: Float,
     isGainReduction: Boolean = false,
     modifier: Modifier = Modifier
 ) {
