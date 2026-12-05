@@ -223,7 +223,11 @@ fun PresetsCarousel(
                 modifier = Modifier
                     .width(115.dp)
                     .clip(RoundedCornerShape(14.dp))
-                    .background(if (isClean) GlassPalette.EmeraldMeter.copy(0.20f) else GlassPalette.GlassSurface)
+                    .background(
+                        if (isClean) Brush.linearGradient(
+                            listOf(GlassPalette.EmeraldMeter.copy(0.25f), GlassPalette.EmeraldMeter.copy(0.10f))
+                        ) else GlassPalette.GlassSurface
+                    )
                     .border(
                         width = if (isClean) 1.5.dp else 1.dp,
                         color = if (isClean) GlassPalette.EmeraldMeter else Color.White.copy(0.12f),
