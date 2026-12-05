@@ -3,34 +3,36 @@ package com.studio.auditionglass
 data class DspState(
     // 1. Clarity Noise Cleaner
     val noiseGateEnabled: Boolean = true,
-    val hpfFreqHz: Float = 75f,
-    val noiseThresholdDb: Float = -46f,
-    val noiseReductionAmt: Float = 0.85f,
+    val hpfFreqHz: Float = 80f,
+    val noiseThresholdDb: Float = -40f,
+    val noiseReductionAmt: Float = 0.80f,
 
-    // 2. 8-Band Parametric EQ (60, 120, 280, 600, 1.5k, 3.5k, 7k, 12k)
+    // 2. 8-Band Parametric EQ
     val eqEnabled: Boolean = true,
     val eqGains: List<Float> = listOf(-1.0f, 2.5f, -3.0f, -1.0f, 1.5f, 3.0f, 1.5f, 2.5f),
 
     // 3. Split-Band De-Esser
     val deEsserEnabled: Boolean = true,
-    val deEsserAmount: Float = 0.40f,
+    val deEsserFreqHz: Float = 6500f,
+    val deEsserAmount: Float = 0.45f,
 
     // 4. CLA-76 / RVox Compressor
     val compEnabled: Boolean = true,
     val compThresholdDb: Float = -18f,
-    val compRatio: Float = 4.0f,
-    val compMakeupDb: Float = 3.5f,
+    val compRatio: Float = 4.5f,
+    val compMakeupDb: Float = 4.0f,
 
     // 5. Aphex Fresh Air & Tube Warmth
     val exciterEnabled: Boolean = true,
-    val airAmount: Float = 0.35f,
-    val tubeWarmth: Float = 0.25f,
+    val airAmount: Float = 0.40f,
+    val tubeWarmth: Float = 0.30f,
 
     // 6. H-Reverb & Delay
     val reverbEnabled: Boolean = true,
-    val reverbMix: Float = 0.08f,
+    val reverbMix: Float = 0.10f,
     val reverbDecay: Float = 0.45f,
     val delayMix: Float = 0.0f,
+    val delayTimeMs: Float = 240f,
 
     // 7. L2 Broadcast Limiter & Master
     val limiterEnabled: Boolean = true,
@@ -38,9 +40,9 @@ data class DspState(
 
     // 8. Multi-Track BGM & Auto-Ducking
     val vocalVolume: Float = 1.0f,
-    val bgmVolume: Float = 0.30f,
+    val bgmVolume: Float = 0.35f,
     val autoDuckEnabled: Boolean = true,
-    val duckAmount: Float = 0.60f,
+    val duckAmount: Float = 0.65f,
 
     val masterBypass: Boolean = false
 )
@@ -57,12 +59,12 @@ object StudioPresets {
             name = "Hindi Documentary",
             subtitle = "Deep Chest Bass + Crisp Broadcast Air",
             state = DspState(
-                noiseThresholdDb = -44f, noiseReductionAmt = 0.90f,
+                noiseThresholdDb = -38f, noiseReductionAmt = 0.85f,
                 eqGains = listOf(-1.5f, 3.5f, -3.5f, -1.0f, 1.5f, 3.5f, 2.0f, 3.0f),
                 deEsserAmount = 0.45f,
-                compThresholdDb = -19f, compRatio = 4.5f, compMakeupDb = 4.5f,
-                airAmount = 0.42f, tubeWarmth = 0.30f,
-                reverbMix = 0.05f, reverbDecay = 0.35f, delayMix = 0.0f,
+                compThresholdDb = -20f, compRatio = 4.5f, compMakeupDb = 4.5f,
+                airAmount = 0.45f, tubeWarmth = 0.35f,
+                reverbMix = 0.08f, reverbDecay = 0.38f, delayMix = 0.0f,
                 masterGainDb = 2.0f
             )
         ),
@@ -70,12 +72,12 @@ object StudioPresets {
             name = "English Narration",
             subtitle = "Netflix / Discovery Ultra-Clean Voice",
             state = DspState(
-                noiseThresholdDb = -48f, noiseReductionAmt = 0.85f,
+                noiseThresholdDb = -42f, noiseReductionAmt = 0.80f,
                 eqGains = listOf(-2.0f, 2.5f, -3.0f, -0.5f, 2.0f, 4.0f, 2.5f, 3.5f),
                 deEsserAmount = 0.50f,
-                compThresholdDb = -17f, compRatio = 3.8f, compMakeupDb = 3.5f,
-                airAmount = 0.48f, tubeWarmth = 0.20f,
-                reverbMix = 0.04f, reverbDecay = 0.30f, delayMix = 0.0f,
+                compThresholdDb = -18f, compRatio = 4.0f, compMakeupDb = 4.0f,
+                airAmount = 0.55f, tubeWarmth = 0.25f,
+                reverbMix = 0.06f, reverbDecay = 0.32f, delayMix = 0.0f,
                 masterGainDb = 1.5f
             )
         ),
@@ -83,12 +85,12 @@ object StudioPresets {
             name = "Studio Music Vocal",
             subtitle = "Silky Air + Plate Reverb + Punch",
             state = DspState(
-                noiseThresholdDb = -50f, noiseReductionAmt = 0.75f,
+                noiseThresholdDb = -46f, noiseReductionAmt = 0.70f,
                 eqGains = listOf(-3.0f, 1.0f, -2.5f, -1.0f, 1.0f, 3.0f, 3.5f, 4.5f),
                 deEsserAmount = 0.40f,
-                compThresholdDb = -20f, compRatio = 5.0f, compMakeupDb = 5.0f,
-                airAmount = 0.60f, tubeWarmth = 0.35f,
-                reverbMix = 0.22f, reverbDecay = 0.65f, delayMix = 0.12f,
+                compThresholdDb = -22f, compRatio = 5.5f, compMakeupDb = 5.5f,
+                airAmount = 0.65f, tubeWarmth = 0.35f,
+                reverbMix = 0.30f, reverbDecay = 0.70f, delayMix = 0.16f, delayTimeMs = 280f,
                 masterGainDb = 2.0f
             )
         ),
@@ -96,12 +98,12 @@ object StudioPresets {
             name = "90s Retro Warmth",
             subtitle = "Analog Tape Glow + Classic Echo",
             state = DspState(
-                noiseThresholdDb = -46f, noiseReductionAmt = 0.70f,
+                noiseThresholdDb = -44f, noiseReductionAmt = 0.65f,
                 eqGains = listOf(0.0f, 3.0f, -1.5f, 1.0f, 2.5f, 1.5f, 0.5f, 1.5f),
                 deEsserAmount = 0.30f,
-                compThresholdDb = -16f, compRatio = 3.5f, compMakeupDb = 3.5f,
-                airAmount = 0.20f, tubeWarmth = 0.65f,
-                reverbMix = 0.26f, reverbDecay = 0.72f, delayMix = 0.18f,
+                compThresholdDb = -18f, compRatio = 4.0f, compMakeupDb = 4.0f,
+                airAmount = 0.25f, tubeWarmth = 0.70f,
+                reverbMix = 0.34f, reverbDecay = 0.78f, delayMix = 0.24f, delayTimeMs = 340f,
                 masterGainDb = 1.5f
             )
         ),
@@ -109,11 +111,11 @@ object StudioPresets {
             name = "Raw Podcast / YT",
             subtitle = "Heavy Noise Cut + -14 LUFS Loudness",
             state = DspState(
-                noiseThresholdDb = -40f, noiseReductionAmt = 0.95f,
+                noiseThresholdDb = -34f, noiseReductionAmt = 0.95f,
                 eqGains = listOf(-2.5f, 2.0f, -4.0f, -1.5f, 1.5f, 3.0f, 1.5f, 2.0f),
-                deEsserAmount = 0.45f,
-                compThresholdDb = -22f, compRatio = 5.5f, compMakeupDb = 6.0f,
-                airAmount = 0.30f, tubeWarmth = 0.15f,
+                deEsserAmount = 0.50f,
+                compThresholdDb = -24f, compRatio = 6.0f, compMakeupDb = 6.5f,
+                airAmount = 0.35f, tubeWarmth = 0.20f,
                 reverbMix = 0.0f, reverbDecay = 0.20f, delayMix = 0.0f,
                 masterGainDb = 3.0f
             )
@@ -140,10 +142,10 @@ object NativeAudioEngine {
     external fun updateAllParams(
         noiseEn: Boolean, hpfHz: Float, noiseThresh: Float, noiseAmt: Float,
         eqEn: Boolean, eqGains: FloatArray,
-        deEssEn: Boolean, deEssAmt: Float,
+        deEssEn: Boolean, deEssFreq: Float, deEssAmt: Float,
         compEn: Boolean, compThresh: Float, compRatio: Float, compMakeup: Float,
         exciterEn: Boolean, airAmt: Float, warmthAmt: Float,
-        reverbEn: Boolean, reverbMix: Float, reverbDecay: Float, delayMix: Float,
+        reverbEn: Boolean, reverbMix: Float, reverbDecay: Float, delayMix: Float, delayTimeMs: Float,
         limiterEn: Boolean, masterGainDb: Float,
         vocalVol: Float, bgmVol: Float, autoDuck: Boolean, duckAmt: Float,
         masterBypass: Boolean
@@ -155,10 +157,10 @@ object NativeAudioEngine {
         updateAllParams(
             s.noiseGateEnabled, s.hpfFreqHz, s.noiseThresholdDb, s.noiseReductionAmt,
             s.eqEnabled, s.eqGains.toFloatArray(),
-            s.deEsserEnabled, s.deEsserAmount,
+            s.deEsserEnabled, s.deEsserFreqHz, s.deEsserAmount,
             s.compEnabled, s.compThresholdDb, s.compRatio, s.compMakeupDb,
             s.exciterEnabled, s.airAmount, s.tubeWarmth,
-            s.reverbEnabled, s.reverbMix, s.reverbDecay, s.delayMix,
+            s.reverbEnabled, s.reverbMix, s.reverbDecay, s.delayMix, s.delayTimeMs,
             s.limiterEnabled, s.masterGainDb,
             s.vocalVolume, s.bgmVolume, s.autoDuckEnabled, s.duckAmount,
             s.masterBypass
