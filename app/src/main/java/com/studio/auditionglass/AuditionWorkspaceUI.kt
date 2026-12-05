@@ -6,10 +6,10 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -19,7 +19,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
@@ -210,78 +209,17 @@ fun GlassActionChip(
     }
 }
 
-@Composable
-fun PresetsCarousel(
-    selectedName: String?,
-    onSelect: (StudioPreset) -> Unit,
-    onResetClean: () -> Unit
-) {
-    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        item {
-            val isClean = selectedName == null
-            Column(
-                modifier = Modifier
-                    .width(115.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(
-                        if (isClean) Brush.linearGradient(
-                            listOf(GlassPalette.EmeraldMeter.copy(0.25f), GlassPalette.EmeraldMeter.copy(0.10f))
-                        ) else GlassPalette.GlassSurface
-                    )
-                    .border(
-                        width = if (isClean) 1.5.dp else 1.dp,
-                        color = if (isClean) GlassPalette.EmeraldMeter else Color.White.copy(0.12f),
-                        shape = RoundedCornerShape(14.dp)
-                    )
-                    .clickable { onResetClean() }
-                    .padding(10.dp)
-            ) {
-                Text("Clean / Dry", color = if (isClean) GlassPalette.EmeraldMeter else GlassPalette.TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                Text("Empty Rack", color = GlassPalette.TextSecondary, fontSize = 10.sp)
-            }
-        }
-        items(StudioPresets.all) { preset ->
-            val isSelected = preset.name == selectedName
-            Column(
-                modifier = Modifier
-                    .width(160.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(
-                        if (isSelected) Brush.linearGradient(
-                            listOf(GlassPalette.CyanGlow.copy(alpha = 0.25f), GlassPalette.PurpleGlow.copy(alpha = 0.20f))
-                        ) else GlassPalette.GlassSurface
-                    )
-                    .border(
-                        width = if (isSelected) 1.5.dp else 1.dp,
-                        color = if (isSelected) GlassPalette.CyanGlow else Color.White.copy(alpha = 0.12f),
-                        shape = RoundedCornerShape(14.dp)
-                    )
-                    .clickable { onSelect(preset) }
-                    .padding(10.dp)
-            ) {
-                Text(
-                    text = preset.name,
-                    color = if (isSelected) GlassPalette.CyanGlow else GlassPalette.TextPrimary,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1
-                )
-                Text(
-                    text = preset.subtitle,
-                    color = GlassPalette.TextSecondary,
-                    fontSize = 10.sp,
-                    maxLines = 1
-                )
-            }
-        }
-    }
-}
-
+// =========================================================================
+// ADOBE AUDITION EFFECTS RACK (With Presets Button + Save Preset Button)
+// =========================================================================
 @Composable
 fun AdobeAuditionEffectsRack(
     rackSlots: List<EffectType>,
     selectedSlot: EffectType?,
+    activePresetName: String?,
     state: DspState,
+    onOpenPresets: () -> Unit,
+    onSavePresetClick: () -> Unit,
     onAddSlot: (EffectType) -> Unit,
     onRemoveSlot: (EffectType) -> Unit,
     onSelectSlot: (EffectType?) -> Unit,
@@ -291,6 +229,56 @@ fun AdobeAuditionEffectsRack(
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         LiquidGlassCard(modifier = Modifier.fillMaxWidth()) {
+            // Top Row: Preset Picker Button + Save Preset Button
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(Color(0xFF0A1120))
+                        .border(1.dp, GlassPalette.PurpleGlow.copy(0.6f), RoundedCornerShape(10.dp))
+                        .clickable { onOpenPresets() }
+                        .padding(horizontal = 10.dp, vertical = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Default.Tune, contentDescription = null, tint = GlassPalette.PurpleGlow, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = activePresetName ?: "Presets: Clean / Empty",
+                            color = GlassPalette.TextPrimary,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1
+                        )
+                    }
+                    Icon(Icons.Default.ArrowDropDown, contentDescription = null, tint = GlassPalette.PurpleGlow)
+                }
+
+                // Save Custom Preset Button
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(GlassPalette.AmberWarm.copy(0.20f))
+                        .border(1.dp, GlassPalette.AmberWarm, RoundedCornerShape(10.dp))
+                        .clickable { onSavePresetClick() }
+                        .padding(horizontal = 10.dp, vertical = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(Icons.Default.Save, contentDescription = "Save Preset", tint = GlassPalette.AmberWarm, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("SAVE", color = GlassPalette.AmberWarm, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+
+            Spacer(Modifier.height(12.dp))
+
+            // Rack Header + Add Effect Button
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -298,7 +286,7 @@ fun AdobeAuditionEffectsRack(
             ) {
                 Column {
                     Text("EFFECTS RACK", color = GlassPalette.CyanGlow, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold)
-                    Text("${rackSlots.size} / ${EffectType.entries.size} Slots Active", color = GlassPalette.TextSecondary, fontSize = 10.sp)
+                    Text("${rackSlots.size} / ${EffectType.entries.size} Effects Loaded", color = GlassPalette.TextSecondary, fontSize = 10.sp)
                 }
 
                 Box {
@@ -319,7 +307,9 @@ fun AdobeAuditionEffectsRack(
                     DropdownMenu(
                         expanded = showAddMenu,
                         onDismissRequest = { showAddMenu = false },
-                        modifier = Modifier.background(Color(0xFF0E1629))
+                        modifier = Modifier
+                            .background(Color(0xFF0E1629))
+                            .heightIn(max = 360.dp)
                     ) {
                         EffectType.entries.forEach { effect ->
                             val alreadyAdded = rackSlots.contains(effect)
@@ -332,7 +322,7 @@ fun AdobeAuditionEffectsRack(
                                             fontSize = 13.sp,
                                             fontWeight = FontWeight.SemiBold
                                         )
-                                        Text(effect.category, color = GlassPalette.CyanGlow.copy(0.7f), fontSize = 10.sp)
+                                        Text(effect.category, color = GlassPalette.CyanGlow.copy(0.75f), fontSize = 10.sp)
                                     }
                                 },
                                 enabled = !alreadyAdded,
@@ -359,7 +349,7 @@ fun AdobeAuditionEffectsRack(
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        "Rack is Empty — Tap '+ ADD EFFECT' or pick a Preset above",
+                        "Rack is Empty — Tap '+ ADD EFFECT' or select a Preset",
                         color = GlassPalette.TextSecondary,
                         fontSize = 11.sp
                     )
@@ -458,6 +448,11 @@ private fun isEffectEnabled(type: EffectType, s: DspState): Boolean = when (type
     EffectType.TAPE_STEREO -> s.tapeEnabled
     EffectType.REVERB_DELAY -> s.reverbEnabled
     EffectType.LIMITER -> s.limiterEnabled
+    EffectType.DE_BREATH -> s.deBreathEnabled
+    EffectType.DE_PLOSIVE -> s.dePlosiveEnabled
+    EffectType.DE_REVERB -> s.deReverbEnabled
+    EffectType.DE_CLICK -> s.deClickEnabled
+    EffectType.SPEECH_LEVELER -> s.speechLevelerEnabled
 }
 
 fun toggleEffect(type: EffectType, s: DspState, enable: Boolean): DspState = when (type) {
@@ -471,6 +466,11 @@ fun toggleEffect(type: EffectType, s: DspState, enable: Boolean): DspState = whe
     EffectType.TAPE_STEREO -> s.copy(tapeEnabled = enable)
     EffectType.REVERB_DELAY -> s.copy(reverbEnabled = enable)
     EffectType.LIMITER -> s.copy(limiterEnabled = enable)
+    EffectType.DE_BREATH -> s.copy(deBreathEnabled = enable)
+    EffectType.DE_PLOSIVE -> s.copy(dePlosiveEnabled = enable)
+    EffectType.DE_REVERB -> s.copy(deReverbEnabled = enable)
+    EffectType.DE_CLICK -> s.copy(deClickEnabled = enable)
+    EffectType.SPEECH_LEVELER -> s.copy(speechLevelerEnabled = enable)
 }
 
 @Composable
@@ -480,6 +480,47 @@ fun EffectDetailEditor(
     onUpdate: (DspState) -> Unit
 ) {
     when (type) {
+        EffectType.DE_BREATH -> LiquidGlassCard(modifier = Modifier.fillMaxWidth()) {
+            Text("DE-BREATH (BREATH SOUND REMOVER)", color = GlassPalette.CyanGlow, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(6.dp))
+            StudioEffectSlider("Breath Reduction", state.deBreathAmount * 100f, 0f..100f, "%", GlassPalette.CyanGlow, state.deBreathEnabled) {
+                onUpdate(state.copy(deBreathAmount = it / 100f))
+            }
+            StudioEffectSlider("Breath Sensitivity", state.deBreathSensitivity * 100f, 0f..100f, "%", GlassPalette.AmberWarm, state.deBreathEnabled) {
+                onUpdate(state.copy(deBreathSensitivity = it / 100f))
+            }
+        }
+        EffectType.DE_PLOSIVE -> LiquidGlassCard(modifier = Modifier.fillMaxWidth()) {
+            Text("DE-PLOSIVE ('P', 'F', 'B' POP REMOVER)", color = GlassPalette.AmberWarm, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(6.dp))
+            StudioEffectSlider("Pop / Air Blast Suppression", state.dePlosiveAmount * 100f, 0f..100f, "%", GlassPalette.AmberWarm, state.dePlosiveEnabled) {
+                onUpdate(state.copy(dePlosiveAmount = it / 100f))
+            }
+        }
+        EffectType.DE_REVERB -> LiquidGlassCard(modifier = Modifier.fillMaxWidth()) {
+            Text("DE-REVERB (ROOM ECHO REMOVER)", color = GlassPalette.PurpleGlow, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(6.dp))
+            StudioEffectSlider("Echo Tail Reduction", state.deReverbAmount * 100f, 0f..100f, "%", GlassPalette.PurpleGlow, state.deReverbEnabled) {
+                onUpdate(state.copy(deReverbAmount = it / 100f))
+            }
+        }
+        EffectType.DE_CLICK -> LiquidGlassCard(modifier = Modifier.fillMaxWidth()) {
+            Text("MOUTH DE-CLICKER", color = GlassPalette.EmeraldMeter, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(6.dp))
+            StudioEffectSlider("Click Removal Strength", state.deClickAmount * 100f, 0f..100f, "%", GlassPalette.EmeraldMeter, state.deClickEnabled) {
+                onUpdate(state.copy(deClickAmount = it / 100f))
+            }
+        }
+        EffectType.SPEECH_LEVELER -> LiquidGlassCard(modifier = Modifier.fillMaxWidth()) {
+            Text("SPEECH VOLUME LEVELER (AUTO CORRECTOR)", color = GlassPalette.CyanGlow, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(6.dp))
+            StudioEffectSlider("Target Loudness", state.speechLevelerTargetDb, -24f..-6f, " dB", GlassPalette.CyanGlow, state.speechLevelerEnabled) {
+                onUpdate(state.copy(speechLevelerTargetDb = it))
+            }
+            StudioEffectSlider("Leveling Strength", state.speechLevelerStrength * 100f, 0f..100f, "%", GlassPalette.EmeraldMeter, state.speechLevelerEnabled) {
+                onUpdate(state.copy(speechLevelerStrength = it / 100f))
+            }
+        }
         EffectType.CRISP_AIR -> LiquidGlassCard(modifier = Modifier.fillMaxWidth()) {
             Text("BIGG BOSS CRISP AIR & PRESENCE (0%–200%)", color = GlassPalette.CyanGlow, fontSize = 12.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(6.dp))
@@ -525,7 +566,7 @@ fun EffectDetailEditor(
             }
         }
         EffectType.DE_ESSER -> LiquidGlassCard(modifier = Modifier.fillMaxWidth()) {
-            Text("SIBILANCE DE-ESSER (HIGH RANGE)", color = GlassPalette.AmberWarm, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            Text("SIBILANCE DE-ESSER ('S'/'SH' CONTROL)", color = GlassPalette.AmberWarm, fontSize = 12.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(6.dp))
             StudioEffectSlider("Target Frequency", state.deEsserFreqHz, 2000f..12000f, " Hz", GlassPalette.AmberWarm, state.deEsserEnabled) {
                 onUpdate(state.copy(deEsserFreqHz = it))
@@ -731,4 +772,238 @@ fun MultiTrackMixerPanel(
             onUpdate(state.copy(duckAmount = it / 100f))
         }
     }
+}
+
+// =========================================================================
+// DIALOGS: PRESET PICKER, SAVE PRESET, AND THREE-DOT SETTINGS MENU
+// =========================================================================
+@Composable
+fun PresetPickerDialog(
+    customPresets: List<StudioPreset>,
+    activePresetName: String?,
+    onSelect: (StudioPreset) -> Unit,
+    onResetClean: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = Color(0xFF0C1324),
+        title = {
+            Text("Studio Presets", color = GlassPalette.CyanGlow, fontWeight = FontWeight.Bold)
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 420.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                // Clean Reset Option
+                PresetDialogRow(
+                    title = "Clean / Dry (Empty Rack)",
+                    subtitle = "Turn off all effects",
+                    isSelected = activePresetName == null,
+                    accent = GlassPalette.EmeraldMeter
+                ) {
+                    onResetClean()
+                    onDismiss()
+                }
+
+                if (customPresets.isNotEmpty()) {
+                    Text("MY SAVED PRESETS", color = GlassPalette.AmberWarm, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                    customPresets.forEach { preset ->
+                        PresetDialogRow(
+                            title = preset.name,
+                            subtitle = "${preset.activeSlots.size} effects • Custom",
+                            isSelected = activePresetName == preset.name,
+                            accent = GlassPalette.AmberWarm
+                        ) {
+                            onSelect(preset)
+                            onDismiss()
+                        }
+                    }
+                }
+
+                Text("BUILT-IN STUDIO PRESETS", color = GlassPalette.CyanGlow, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                StudioPresets.all.forEach { preset ->
+                    PresetDialogRow(
+                        title = preset.name,
+                        subtitle = preset.subtitle,
+                        isSelected = activePresetName == preset.name,
+                        accent = GlassPalette.CyanGlow
+                    ) {
+                        onSelect(preset)
+                        onDismiss()
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Close", color = GlassPalette.TextSecondary)
+            }
+        }
+    )
+}
+
+@Composable
+private fun PresetDialogRow(
+    title: String,
+    subtitle: String,
+    isSelected: Boolean,
+    accent: Color,
+    onClick: () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(if (isSelected) accent.copy(0.18f) else Color.White.copy(0.05f))
+            .border(1.dp, if (isSelected) accent else Color.White.copy(0.10f), RoundedCornerShape(12.dp))
+            .clickable { onClick() }
+            .padding(10.dp)
+    ) {
+        Text(title, color = if (isSelected) accent else GlassPalette.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+        Text(subtitle, color = GlassPalette.TextSecondary, fontSize = 10.sp)
+    }
+}
+
+@Composable
+fun SavePresetDialog(
+    onSave: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var name by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = Color(0xFF0C1324),
+        title = { Text("Save Current Rack as Preset", color = GlassPalette.AmberWarm, fontWeight = FontWeight.Bold) },
+        text = {
+            OutlinedTextField(
+                value = name,
+                onValueChange = { name = it },
+                label = { Text("Preset Name") },
+                placeholder = { Text("e.g. My Documentary Voice") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    if (name.isNotBlank()) {
+                        onSave(name.trim())
+                        onDismiss()
+                    }
+                },
+                colors = ButtonDefaults.buttonColors(containerColor = GlassPalette.AmberWarm)
+            ) {
+                Text("Save", color = Color.Black, fontWeight = FontWeight.Bold)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel", color = GlassPalette.TextSecondary) }
+        }
+    )
+}
+
+@Composable
+fun StudioSettingsDialog(
+    customPresets: List<StudioPreset>,
+    isLooping: Boolean,
+    onToggleLoop: (Boolean) -> Unit,
+    onImportPresetFile: () -> Unit,
+    onDownloadPreset: (StudioPreset) -> Unit,
+    onSharePreset: (StudioPreset) -> Unit,
+    onDeletePreset: (StudioPreset) -> Unit,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = Color(0xFF0C1324),
+        title = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Default.Settings, contentDescription = null, tint = GlassPalette.CyanGlow)
+                Spacer(Modifier.width(8.dp))
+                Text("Studio Settings & Presets", color = GlassPalette.TextPrimary, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+            }
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 440.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                // Playback Setting
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column {
+                        Text("Loop Playback", color = GlassPalette.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        Text("Repeat audio while editing", color = GlassPalette.TextSecondary, fontSize = 10.sp)
+                    }
+                    Switch(checked = isLooping, onCheckedChange = onToggleLoop)
+                }
+
+                HorizontalDivider(color = Color.White.copy(0.1f))
+
+                // Import Preset JSON Button
+                Button(
+                    onClick = onImportPresetFile,
+                    colors = ButtonDefaults.buttonColors(containerColor = GlassPalette.CyanGlow.copy(0.25f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(Icons.Default.FileOpen, contentDescription = null, tint = GlassPalette.CyanGlow, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Import Preset (.json file)", color = GlassPalette.CyanGlow, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                }
+
+                // Manage Custom Presets (Download / Share / Delete)
+                Text("YOUR SAVED PRESETS (${customPresets.size})", color = GlassPalette.AmberWarm, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+
+                if (customPresets.isEmpty()) {
+                    Text(
+                        "No custom presets saved yet. Build an Effects Rack and tap 'SAVE' to save your own preset.",
+                        color = GlassPalette.TextSecondary,
+                        fontSize = 11.sp
+                    )
+                } else {
+                    customPresets.forEach { preset ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(Color.White.copy(0.06f))
+                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(preset.name, color = GlassPalette.TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                Text("${preset.activeSlots.size} effects", color = GlassPalette.TextSecondary, fontSize = 10.sp)
+                            }
+                            IconButton(onClick = { onDownloadPreset(preset) }, modifier = Modifier.size(32.dp)) {
+                                Icon(Icons.Default.Download, contentDescription = "Download JSON", tint = GlassPalette.EmeraldMeter, modifier = Modifier.size(18.dp))
+                            }
+                            IconButton(onClick = { onSharePreset(preset) }, modifier = Modifier.size(32.dp)) {
+                                Icon(Icons.Default.Share, contentDescription = "Share", tint = GlassPalette.CyanGlow, modifier = Modifier.size(18.dp))
+                            }
+                            IconButton(onClick = { onDeletePreset(preset) }, modifier = Modifier.size(32.dp)) {
+                                Icon(Icons.Default.Delete, contentDescription = "Delete", tint = GlassPalette.CrimsonPeak, modifier = Modifier.size(18.dp))
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Done", color = GlassPalette.CyanGlow, fontWeight = FontWeight.Bold)
+            }
+        }
+    )
 }
