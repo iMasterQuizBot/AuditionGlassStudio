@@ -17,6 +17,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -28,17 +29,24 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.abs
 
-// 1. Adobe Audition Style Interactive Waveform View (GPU Accelerated)
+// 1. Adobe Audition Style Interactive Waveform View (with Selection, Cut, Trim, Silence & Undo)
 @Composable
 fun AuditionWaveformPanel(
     pcmData: FloatArray,
     progress: Float,
+    selStart: Float,
+    selEnd: Float,
+    canUndo: Boolean,
     isRecording: Boolean,
     recordingLevel: Float,
+    onSelectionChange: (Float, Float) -> Unit,
     onSeek: (Float) -> Unit,
     onTrim: () -> Unit,
+    onCut: () -> Unit,
+    onSilence: () -> Unit,
     onFade: () -> Unit,
-    onNormalize: () -> Unit
+    onNormalize: () -> Unit,
+    onUndo: () -> Unit
 ) {
     LiquidGlassCard(modifier = Modifier.fillMaxWidth()) {
         Row(
@@ -47,19 +55,33 @@ fun AuditionWaveformPanel(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = if (isRecording) "● RECORDING 48kHz STUDIO PCM" else "WAVEFORM EDITOR",
+                text = if (isRecording) "● RECORDING 48kHz STUDIO PCM" else "AUDITION WAVEFORM",
                 color = if (isRecording) GlassPalette.CrimsonPeak else GlassPalette.CyanGlow,
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Bold
             )
-            Text(
-                text = if (pcmData.isEmpty()) "No Audio Loaded" else "${String.format("%.1f", pcmData.size / 48000f)}s",
-                color = GlassPalette.TextSecondary,
-                fontSize = 11.sp
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                if (canUndo) {
+                    Text(
+                        text = "↺ UNDO",
+                        color = GlassPalette.AmberWarm,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.clickable { onUndo() }
+                    )
+                }
+                Text(
+                    text = if (pcmData.isEmpty()) "No Audio" else "${String.format("%.1f", pcmData.size / 48000f)}s",
+                    color = GlassPalette.TextSecondary,
+                    fontSize = 11.sp
+                )
+            }
         }
 
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(8.dp))
 
         Box(
             modifier = Modifier
@@ -78,13 +100,7 @@ fun AuditionWaveformPanel(
         ) {
             Canvas(modifier = Modifier.fillMaxSize().padding(vertical = 8.dp)) {
                 val midY = size.height / 2f
-                // Center axis line
-                drawLine(
-                    color = Color.White.copy(alpha = 0.12f),
-                    start = Offset(0f, midY),
-                    end = Offset(size.width, midY),
-                    strokeWidth = 1f
-                )
+                drawLine(Color.White.copy(alpha = 0.12f), Offset(0f, midY), Offset(size.width, midY), 1f)
 
                 if (isRecording) {
                     val barH = (recordingLevel * size.height * 0.85f).coerceAtLeast(6f)
@@ -96,10 +112,18 @@ fun AuditionWaveformPanel(
                         cap = StrokeCap.Round
                     )
                 } else if (pcmData.isNotEmpty()) {
+                    // Selection Highlight Region
+                    val sx = size.width * selStart.coerceIn(0f, 1f)
+                    val ex = size.width * selEnd.coerceIn(0f, 1f)
+                    drawRect(
+                        color = GlassPalette.PurpleGlow.copy(alpha = 0.22f),
+                        topLeft = Offset(sx, 0f),
+                        size = Size((ex - sx).coerceAtLeast(2f), size.height)
+                    )
+
                     val barCount = 140
                     val step = (pcmData.size / barCount).coerceAtLeast(1)
                     val barWidth = size.width / barCount
-
                     for (i in 0 until barCount) {
                         var peak = 0f
                         val startIdx = i * step
@@ -110,9 +134,9 @@ fun AuditionWaveformPanel(
                         }
                         val x = i * barWidth + barWidth / 2f
                         val halfH = (peak * midY * 0.92f).coerceAtLeast(2f)
-                        val isPassed = (i.toFloat() / barCount) <= progress
+                        val ratio = i.toFloat() / barCount
                         drawLine(
-                            color = if (isPassed) GlassPalette.CyanGlow else Color(0xFF2B6F8A),
+                            color = if (ratio <= progress) GlassPalette.CyanGlow else Color(0xFF2B6F8A),
                             start = Offset(x, midY - halfH),
                             end = Offset(x, midY + halfH),
                             strokeWidth = (barWidth * 0.62f).coerceAtLeast(1.5f),
@@ -120,26 +144,38 @@ fun AuditionWaveformPanel(
                         )
                     }
 
-                    // Glowing Playhead
+                    // Selection Borders & Playhead
+                    drawLine(GlassPalette.PurpleGlow, Offset(sx, 0f), Offset(sx, size.height), 2.5f)
+                    drawLine(GlassPalette.PurpleGlow, Offset(ex, 0f), Offset(ex, size.height), 2.5f)
                     val playX = size.width * progress.coerceIn(0f, 1f)
-                    drawLine(
-                        color = GlassPalette.AmberWarm,
-                        start = Offset(playX, 0f),
-                        end = Offset(playX, size.height),
-                        strokeWidth = 3f
-                    )
+                    drawLine(GlassPalette.AmberWarm, Offset(playX, 0f), Offset(playX, size.height), 3f)
                 }
             }
         }
 
-        Spacer(Modifier.height(10.dp))
+        // Precision Start & End Selection Slider
+        if (pcmData.isNotEmpty()) {
+            RangeSlider(
+                value = selStart..selEnd,
+                onValueChange = { range -> onSelectionChange(range.start, range.endInclusive) },
+                valueRange = 0f..1f,
+                colors = SliderDefaults.colors(
+                    thumbColor = GlassPalette.PurpleGlow,
+                    activeTrackColor = GlassPalette.PurpleGlow
+                )
+            )
+        } else {
+            Spacer(Modifier.height(10.dp))
+        }
 
-        // Quick Audition Edit Tools
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            GlassActionChip("Trim 10%", Icons.Default.ContentCut, Modifier.weight(1f), onTrim)
+        // Pro Edit Toolbar
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            GlassActionChip("Trim", Icons.Default.Crop, Modifier.weight(1f), onTrim)
+            GlassActionChip("Cut", Icons.Default.ContentCut, Modifier.weight(1f), onCut)
+            GlassActionChip("Silence", Icons.Default.VolumeOff, Modifier.weight(1f), onSilence)
+        }
+        Spacer(Modifier.height(6.dp))
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             GlassActionChip("Fade I/O", Icons.Default.ShowChart, Modifier.weight(1f), onFade)
             GlassActionChip("Normalize", Icons.Default.GraphicEq, Modifier.weight(1f), onNormalize)
         }
@@ -309,14 +345,14 @@ fun WavesPluginRackPanel(
     onUpdate: (DspState) -> Unit
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        // Module 1: Clarity Noise Cleaner & De-Esser
+        // Module 1: Clarity Spectral Noise Cleaner & De-Esser
         LiquidGlassCard(modifier = Modifier.fillMaxWidth()) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("CLARITY NOISE & SIBILANCE", color = GlassPalette.CyanGlow, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                Text("CLARITY SPECTRAL NOISE & DE-ESSER", color = GlassPalette.CyanGlow, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 Switch(
                     checked = state.noiseGateEnabled,
                     onCheckedChange = { onUpdate(state.copy(noiseGateEnabled = it)) }
@@ -433,7 +469,7 @@ fun MultiTrackMixerPanel(
     onUpdate: (DspState) -> Unit
 ) {
     LiquidGlassCard(modifier = Modifier.fillMaxWidth()) {
-        Text("MULTI-TRACK MIXER (VOCAL + BGM)", color = GlassPalette.CyanGlow, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+        Text("MULTI-TRACK MIXER (VOCAL + 48kHz BGM)", color = GlassPalette.CyanGlow, fontSize = 12.sp, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(10.dp))
 
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
