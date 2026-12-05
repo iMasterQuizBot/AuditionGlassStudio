@@ -8,6 +8,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
@@ -56,7 +57,7 @@ fun AuditionWaveformPanel(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = if (isRecording) "● RECORDING 48kHz STUDIO PCM" else "AUDITION WAVEFORM",
+                text = if (isRecording) "● RECORDING 48kHz PCM" else "WAVEFORM TIMELINE",
                 color = if (isRecording) GlassPalette.CrimsonPeak else GlassPalette.CyanGlow,
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Bold
@@ -87,7 +88,7 @@ fun AuditionWaveformPanel(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(130.dp)
+                .height(125.dp)
                 .clip(RoundedCornerShape(14.dp))
                 .background(Color(0xFF04070F))
                 .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(14.dp))
@@ -180,11 +181,8 @@ fun AuditionWaveformPanel(
             GlassActionChip("Trim", Icons.Default.Crop, Modifier.weight(1f), onTrim)
             GlassActionChip("Cut", Icons.Default.ContentCut, Modifier.weight(1f), onCut)
             GlassActionChip("Silence", Icons.Default.VolumeOff, Modifier.weight(1f), onSilence)
-        }
-        Spacer(Modifier.height(6.dp))
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            GlassActionChip("Fade I/O", Icons.Default.ShowChart, Modifier.weight(1f), onFade)
-            GlassActionChip("Normalize", Icons.Default.GraphicEq, Modifier.weight(1f), onNormalize)
+            GlassActionChip("Fade", Icons.Default.ShowChart, Modifier.weight(1f), onFade)
+            GlassActionChip("Norm", Icons.Default.GraphicEq, Modifier.weight(1f), onNormalize)
         }
     }
 }
@@ -196,34 +194,55 @@ fun GlassActionChip(
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
-    Row(
+    Column(
         modifier = modifier
             .clip(RoundedCornerShape(10.dp))
             .background(Color.White.copy(alpha = 0.08f))
             .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(10.dp))
             .clickable { onClick() }
-            .padding(vertical = 8.dp, horizontal = 6.dp),
-        horizontalArrangement = Arrangement.Center,
-        verticalAlignment = Alignment.CenterVertically
+            .padding(vertical = 7.dp, horizontal = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
     ) {
         Icon(icon, contentDescription = label, tint = GlassPalette.CyanGlow, modifier = Modifier.size(14.dp))
-        Spacer(Modifier.width(4.dp))
-        Text(label, color = GlassPalette.TextPrimary, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+        Spacer(Modifier.height(2.dp))
+        Text(label, color = GlassPalette.TextPrimary, fontSize = 10.sp, fontWeight = FontWeight.Medium, maxLines = 1)
     }
 }
 
 @Composable
 fun PresetsCarousel(
-    selectedName: String,
-    onSelect: (StudioPreset) -> Unit
+    selectedName: String?,
+    onSelect: (StudioPreset) -> Unit,
+    onResetClean: () -> Unit
 ) {
-    LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        // Clean / Reset Slot
+        item {
+            val isClean = selectedName == null
+            Column(
+                modifier = Modifier
+                    .width(120.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(if (isClean) GlassPalette.EmeraldMeter.copy(0.20f) else GlassPalette.GlassSurface)
+                    .border(
+                        width = if (isClean) 1.5.dp else 1.dp,
+                        color = if (isClean) GlassPalette.EmeraldMeter else Color.White.copy(0.12f),
+                        shape = RoundedCornerShape(14.dp)
+                    )
+                    .clickable { onResetClean() }
+                    .padding(10.dp)
+            ) {
+                Text("Clean / Dry", color = if (isClean) GlassPalette.EmeraldMeter else GlassPalette.TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                Text("Empty Rack", color = GlassPalette.TextSecondary, fontSize = 10.sp)
+            }
+        }
         items(StudioPresets.all) { preset ->
             val isSelected = preset.name == selectedName
             Column(
                 modifier = Modifier
-                    .width(168.dp)
-                    .clip(RoundedCornerShape(16.dp))
+                    .width(155.dp)
+                    .clip(RoundedCornerShape(14.dp))
                     .background(
                         if (isSelected) Brush.linearGradient(
                             listOf(GlassPalette.CyanGlow.copy(alpha = 0.25f), GlassPalette.PurpleGlow.copy(alpha = 0.20f))
@@ -232,25 +251,303 @@ fun PresetsCarousel(
                     .border(
                         width = if (isSelected) 1.5.dp else 1.dp,
                         color = if (isSelected) GlassPalette.CyanGlow else Color.White.copy(alpha = 0.12f),
-                        shape = RoundedCornerShape(16.dp)
+                        shape = RoundedCornerShape(14.dp)
                     )
                     .clickable { onSelect(preset) }
-                    .padding(12.dp)
+                    .padding(10.dp)
             ) {
                 Text(
                     text = preset.name,
                     color = if (isSelected) GlassPalette.CyanGlow else GlassPalette.TextPrimary,
-                    fontSize = 13.sp,
+                    fontSize = 12.sp,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1
                 )
-                Spacer(Modifier.height(2.dp))
                 Text(
                     text = preset.subtitle,
                     color = GlassPalette.TextSecondary,
                     fontSize = 10.sp,
                     maxLines = 1
                 )
+            }
+        }
+    }
+}
+
+// =========================================================================
+// ADOBE AUDITION STYLE EFFECTS RACK (Add / Remove / Toggle / Expand Slots)
+// =========================================================================
+@Composable
+fun AdobeAuditionEffectsRack(
+    rackSlots: List<EffectType>,
+    selectedSlot: EffectType?,
+    state: DspState,
+    onAddSlot: (EffectType) -> Unit,
+    onRemoveSlot: (EffectType) -> Unit,
+    onSelectSlot: (EffectType?) -> Unit,
+    onUpdate: (DspState) -> Unit
+) {
+    var showAddMenu by remember { mutableStateOf(false) }
+
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        LiquidGlassCard(modifier = Modifier.fillMaxWidth()) {
+            // Rack Header + Add Effect Button
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column {
+                    Text("EFFECTS RACK", color = GlassPalette.CyanGlow, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold)
+                    Text("${rackSlots.size} / 7 Slots Active", color = GlassPalette.TextSecondary, fontSize = 10.sp)
+                }
+
+                Box {
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(GlassPalette.CyanGlow.copy(0.22f))
+                            .border(1.dp, GlassPalette.CyanGlow, RoundedCornerShape(10.dp))
+                            .clickable { showAddMenu = true }
+                            .padding(horizontal = 12.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(Icons.Default.Add, contentDescription = null, tint = GlassPalette.CyanGlow, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("ADD EFFECT", color = GlassPalette.CyanGlow, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    }
+
+                    DropdownMenu(
+                        expanded = showAddMenu,
+                        onDismissRequest = { showAddMenu = false },
+                        modifier = Modifier.background(Color(0xFF0E1629))
+                    ) {
+                        EffectType.entries.forEach { effect ->
+                            val alreadyAdded = rackSlots.contains(effect)
+                            DropdownMenuItem(
+                                text = {
+                                    Column {
+                                        Text(
+                                            text = effect.title,
+                                            color = if (alreadyAdded) Color.Gray else GlassPalette.TextPrimary,
+                                            fontSize = 13.sp,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                        Text(effect.category, color = GlassPalette.CyanGlow.copy(0.7f), fontSize = 10.sp)
+                                    }
+                                },
+                                enabled = !alreadyAdded,
+                                onClick = {
+                                    showAddMenu = false
+                                    onAddSlot(effect)
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(10.dp))
+
+            if (rackSlots.isEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Color.White.copy(0.04f))
+                        .border(1.dp, Color.White.copy(0.08f), RoundedCornerShape(12.dp))
+                        .padding(vertical = 22.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        "Rack is Empty — Tap '+ ADD EFFECT' to build your chain",
+                        color = GlassPalette.TextSecondary,
+                        fontSize = 12.sp
+                    )
+                }
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    rackSlots.forEachIndexed { index, effect ->
+                        val isOn = isEffectEnabled(effect, state)
+                        val isExpanded = selectedSlot == effect
+
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(
+                                    if (isExpanded) GlassPalette.CyanGlow.copy(0.16f)
+                                    else Color(0xFF0A1120)
+                                )
+                                .border(
+                                    width = if (isExpanded) 1.2.dp else 1.dp,
+                                    color = if (isExpanded) GlassPalette.CyanGlow else Color.White.copy(0.10f),
+                                    shape = RoundedCornerShape(12.dp)
+                                )
+                                .clickable { onSelectSlot(if (isExpanded) null else effect) }
+                                .padding(horizontal = 10.dp, vertical = 9.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            // Slot Number
+                            Text(
+                                text = "${index + 1}",
+                                color = GlassPalette.TextSecondary,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.width(18.dp)
+                            )
+
+                            // Power Toggle Button
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .size(28.dp)
+                                    .clip(CircleShape)
+                                    .background(if (isOn) GlassPalette.EmeraldMeter.copy(0.25f) else Color.White.copy(0.06f))
+                                    .border(1.dp, if (isOn) GlassPalette.EmeraldMeter else Color.Gray, CircleShape)
+                                    .clickable { onUpdate(toggleEffect(effect, state, !isOn)) }
+                            ) {
+                                Icon(
+                                    Icons.Default.PowerSettingsNew,
+                                    contentDescription = "Power",
+                                    tint = if (isOn) GlassPalette.EmeraldMeter else Color.Gray,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+
+                            Spacer(Modifier.width(10.dp))
+
+                            // Effect Name
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = effect.title,
+                                    color = if (isOn) GlassPalette.TextPrimary else Color.Gray,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1
+                                )
+                                Text(
+                                    text = if (isExpanded) "Editing Controls ▼" else "Tap to Edit",
+                                    color = if (isExpanded) GlassPalette.CyanGlow else GlassPalette.TextSecondary,
+                                    fontSize = 10.sp
+                                )
+                            }
+
+                            // Remove Slot Button
+                            IconButton(
+                                onClick = { onRemoveSlot(effect) },
+                                modifier = Modifier.size(28.dp)
+                            ) {
+                                Icon(Icons.Default.Close, contentDescription = "Remove", tint = GlassPalette.CrimsonPeak, modifier = Modifier.size(16.dp))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Expanded Effect Editor Panel (High-Range Extreme Controls)
+        if (selectedSlot != null && rackSlots.contains(selectedSlot)) {
+            EffectDetailEditor(selectedSlot, state, onUpdate)
+        }
+    }
+}
+
+private fun isEffectEnabled(type: EffectType, s: DspState): Boolean = when (type) {
+    EffectType.NOISE_CLEANER -> s.noiseGateEnabled
+    EffectType.PARAMETRIC_EQ -> s.eqEnabled
+    EffectType.DE_ESSER -> s.deEsserEnabled
+    EffectType.COMPRESSOR -> s.compEnabled
+    EffectType.AIR_WARMTH -> s.exciterEnabled
+    EffectType.REVERB_DELAY -> s.reverbEnabled
+    EffectType.LIMITER -> s.limiterEnabled
+}
+
+fun toggleEffect(type: EffectType, s: DspState, enable: Boolean): DspState = when (type) {
+    EffectType.NOISE_CLEANER -> s.copy(noiseGateEnabled = enable)
+    EffectType.PARAMETRIC_EQ -> s.copy(eqEnabled = enable)
+    EffectType.DE_ESSER -> s.copy(deEsserEnabled = enable)
+    EffectType.COMPRESSOR -> s.copy(compEnabled = enable)
+    EffectType.AIR_WARMTH -> s.copy(exciterEnabled = enable)
+    EffectType.REVERB_DELAY -> s.copy(reverbEnabled = enable)
+    EffectType.LIMITER -> s.copy(limiterEnabled = enable)
+}
+
+@Composable
+fun EffectDetailEditor(
+    type: EffectType,
+    state: DspState,
+    onUpdate: (DspState) -> Unit
+) {
+    when (type) {
+        EffectType.PARAMETRIC_EQ -> ParametricEqPanel(state, onUpdate)
+        EffectType.NOISE_CLEANER -> LiquidGlassCard(modifier = Modifier.fillMaxWidth()) {
+            Text("CLARITY SPECTRAL NOISE CLEANER (HIGH RANGE)", color = GlassPalette.CyanGlow, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(6.dp))
+            StudioEffectSlider("Low-Cut Rumble Filter", state.hpfFreqHz, 20f..500f, " Hz", GlassPalette.CyanGlow, state.noiseGateEnabled) {
+                onUpdate(state.copy(hpfFreqHz = it))
+            }
+            StudioEffectSlider("Noise Threshold", state.noiseThresholdDb, -70f..-5f, " dB", GlassPalette.CyanGlow, state.noiseGateEnabled) {
+                onUpdate(state.copy(noiseThresholdDb = it))
+            }
+            StudioEffectSlider("Reduction Strength", state.noiseReductionAmt * 100f, 0f..100f, "%", GlassPalette.EmeraldMeter, state.noiseGateEnabled) {
+                onUpdate(state.copy(noiseReductionAmt = it / 100f))
+            }
+        }
+        EffectType.DE_ESSER -> LiquidGlassCard(modifier = Modifier.fillMaxWidth()) {
+            Text("SIBILANCE DE-ESSER (HIGH RANGE)", color = GlassPalette.AmberWarm, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(6.dp))
+            StudioEffectSlider("Target Frequency", state.deEsserFreqHz, 2000f..12000f, " Hz", GlassPalette.AmberWarm, state.deEsserEnabled) {
+                onUpdate(state.copy(deEsserFreqHz = it))
+            }
+            StudioEffectSlider("De-Esser Strength", state.deEsserAmount * 100f, 0f..100f, "%", GlassPalette.AmberWarm, state.deEsserEnabled) {
+                onUpdate(state.copy(deEsserAmount = it / 100f))
+            }
+        }
+        EffectType.COMPRESSOR -> LiquidGlassCard(modifier = Modifier.fillMaxWidth()) {
+            Text("CLA-76 / RVOX COMPRESSOR (HIGH RANGE)", color = GlassPalette.AmberWarm, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(6.dp))
+            StudioEffectSlider("Threshold", state.compThresholdDb, -60f..0f, " dB", GlassPalette.AmberWarm, state.compEnabled) {
+                onUpdate(state.copy(compThresholdDb = it))
+            }
+            StudioEffectSlider("Compression Ratio", state.compRatio, 1f..20f, ":1", GlassPalette.AmberWarm, state.compEnabled) {
+                onUpdate(state.copy(compRatio = it))
+            }
+            StudioEffectSlider("Makeup Punch Gain", state.compMakeupDb, 0f..30f, " dB", GlassPalette.EmeraldMeter, state.compEnabled) {
+                onUpdate(state.copy(compMakeupDb = it))
+            }
+        }
+        EffectType.AIR_WARMTH -> LiquidGlassCard(modifier = Modifier.fillMaxWidth()) {
+            Text("APHEX FRESH AIR & TUBE WARMTH (0%–200%)", color = GlassPalette.CyanGlow, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(6.dp))
+            StudioEffectSlider("Fresh Air Sparkle", state.airAmount * 100f, 0f..200f, "%", GlassPalette.CyanGlow, state.exciterEnabled) {
+                onUpdate(state.copy(airAmount = it / 100f))
+            }
+            StudioEffectSlider("Analog Tube Warmth", state.tubeWarmth * 100f, 0f..200f, "%", GlassPalette.AmberWarm, state.exciterEnabled) {
+                onUpdate(state.copy(tubeWarmth = it / 100f))
+            }
+        }
+        EffectType.REVERB_DELAY -> LiquidGlassCard(modifier = Modifier.fillMaxWidth()) {
+            Text("H-REVERB & STEREO DELAY (HIGH RANGE)", color = GlassPalette.PurpleGlow, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(6.dp))
+            StudioEffectSlider("Reverb Mix", state.reverbMix * 100f, 0f..100f, "%", GlassPalette.PurpleGlow, state.reverbEnabled) {
+                onUpdate(state.copy(reverbMix = it / 100f))
+            }
+            StudioEffectSlider("Room Decay / Size", state.reverbDecay * 100f, 5f..99f, "%", GlassPalette.PurpleGlow, state.reverbEnabled) {
+                onUpdate(state.copy(reverbDecay = it / 100f))
+            }
+            StudioEffectSlider("Echo / Delay Mix", state.delayMix * 100f, 0f..100f, "%", GlassPalette.CyanGlow, state.reverbEnabled) {
+                onUpdate(state.copy(delayMix = it / 100f))
+            }
+            StudioEffectSlider("Delay Time", state.delayTimeMs, 30f..950f, " ms", GlassPalette.CyanGlow, state.reverbEnabled) {
+                onUpdate(state.copy(delayTimeMs = it))
+            }
+        }
+        EffectType.LIMITER -> LiquidGlassCard(modifier = Modifier.fillMaxWidth()) {
+            Text("L2 BROADCAST LIMITER (±24 dB RANGE)", color = GlassPalette.EmeraldMeter, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(6.dp))
+            StudioEffectSlider("Master Output Gain", state.masterGainDb, -24f..24f, " dB", GlassPalette.EmeraldMeter, true) {
+                onUpdate(state.copy(masterGainDb = it))
             }
         }
     }
@@ -269,13 +566,19 @@ fun ParametricEqPanel(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text("Q10 / F6 PARAMETRIC EQ", color = GlassPalette.CyanGlow, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-            Switch(
-                checked = state.eqEnabled,
-                onCheckedChange = { onUpdate(state.copy(eqEnabled = it)) },
-                colors = SwitchDefaults.colors(checkedThumbColor = GlassPalette.CyanGlow)
+            Text("Q10 / F6 PARAMETRIC EQ (±24 dB)", color = GlassPalette.CyanGlow, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            Text(
+                "Reset Flat",
+                color = GlassPalette.AmberWarm,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.clickable {
+                    onUpdate(state.copy(eqGains = listOf(0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f)))
+                }
             )
         }
+
+        Spacer(Modifier.height(8.dp))
 
         Canvas(
             modifier = Modifier
@@ -292,7 +595,7 @@ fun ParametricEqPanel(
             val stepX = size.width / 7f
             state.eqGains.forEachIndexed { idx, gain ->
                 val x = idx * stepX
-                val y = midY - (gain / 12f) * (midY * 0.85f)
+                val y = midY - (gain / 24f) * (midY * 0.88f)
                 if (idx == 0) path.moveTo(x, y) else path.lineTo(x, y)
                 drawCircle(GlassPalette.CyanGlow, radius = 5f, center = Offset(x, y))
             }
@@ -317,13 +620,13 @@ fun ParametricEqPanel(
                     modifier = Modifier.width(46.dp)
                 )
                 Slider(
-                    value = gain,
+                    value = gain.coerceIn(-24f, 24f),
                     onValueChange = { newVal ->
                         val updated = state.eqGains.toMutableList()
                         updated[index] = newVal
                         onUpdate(state.copy(eqGains = updated))
                     },
-                    valueRange = -12f..12f,
+                    valueRange = -24f..24f,
                     enabled = state.eqEnabled,
                     modifier = Modifier.weight(1f),
                     colors = SliderDefaults.colors(
@@ -335,151 +638,8 @@ fun ParametricEqPanel(
                     text = "${if (gain >= 0) "+" else ""}${String.format("%.1f", gain)}",
                     color = GlassPalette.TextPrimary,
                     fontSize = 11.sp,
-                    modifier = Modifier.width(38.dp)
+                    modifier = Modifier.width(42.dp)
                 )
-            }
-        }
-    }
-}
-
-@Composable
-fun WavesPluginRackPanel(
-    state: DspState,
-    onUpdate: (DspState) -> Unit
-) {
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        // 1. Clarity Spectral Noise Cleaner
-        LiquidGlassCard(modifier = Modifier.fillMaxWidth()) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text("1. CLARITY SPECTRAL NOISE CLEANER", color = GlassPalette.CyanGlow, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                Switch(
-                    checked = state.noiseGateEnabled,
-                    onCheckedChange = { onUpdate(state.copy(noiseGateEnabled = it)) }
-                )
-            }
-            StudioEffectSlider("Low-Cut Rumble Filter", state.hpfFreqHz, 20f..200f, " Hz", GlassPalette.CyanGlow, state.noiseGateEnabled) {
-                onUpdate(state.copy(hpfFreqHz = it))
-            }
-            StudioEffectSlider("Noise Threshold", state.noiseThresholdDb, -60f..-12f, " dB", GlassPalette.CyanGlow, state.noiseGateEnabled) {
-                onUpdate(state.copy(noiseThresholdDb = it))
-            }
-            StudioEffectSlider("Noise Reduction Strength", state.noiseReductionAmt * 100f, 0f..100f, "%", GlassPalette.EmeraldMeter, state.noiseGateEnabled) {
-                onUpdate(state.copy(noiseReductionAmt = it / 100f))
-            }
-        }
-
-        // 2. Sibilance Split-Band De-Esser
-        LiquidGlassCard(modifier = Modifier.fillMaxWidth()) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text("2. SIBILANCE DE-ESSER ('S'/'SH' CONTROL)", color = GlassPalette.AmberWarm, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                Switch(
-                    checked = state.deEsserEnabled,
-                    onCheckedChange = { onUpdate(state.copy(deEsserEnabled = it)) }
-                )
-            }
-            StudioEffectSlider("Target Frequency", state.deEsserFreqHz, 4000f..9500f, " Hz", GlassPalette.AmberWarm, state.deEsserEnabled) {
-                onUpdate(state.copy(deEsserFreqHz = it))
-            }
-            StudioEffectSlider("De-Esser Amount", state.deEsserAmount * 100f, 0f..100f, "%", GlassPalette.AmberWarm, state.deEsserEnabled) {
-                onUpdate(state.copy(deEsserAmount = it / 100f))
-            }
-        }
-
-        // 3. CLA-76 / RVox Vocal Compressor
-        LiquidGlassCard(modifier = Modifier.fillMaxWidth()) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text("3. CLA-76 / RVOX COMPRESSOR", color = GlassPalette.AmberWarm, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                Switch(
-                    checked = state.compEnabled,
-                    onCheckedChange = { onUpdate(state.copy(compEnabled = it)) }
-                )
-            }
-            StudioEffectSlider("Threshold", state.compThresholdDb, -40f..-2f, " dB", GlassPalette.AmberWarm, state.compEnabled) {
-                onUpdate(state.copy(compThresholdDb = it))
-            }
-            StudioEffectSlider("Compression Ratio", state.compRatio, 1f..12f, ":1", GlassPalette.AmberWarm, state.compEnabled) {
-                onUpdate(state.copy(compRatio = it))
-            }
-            StudioEffectSlider("Makeup Punch Gain", state.compMakeupDb, 0f..18f, " dB", GlassPalette.EmeraldMeter, state.compEnabled) {
-                onUpdate(state.copy(compMakeupDb = it))
-            }
-        }
-
-        // 4. Aphex Fresh Air & Analog Tube Warmth
-        LiquidGlassCard(modifier = Modifier.fillMaxWidth()) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text("4. APHEX FRESH AIR & TUBE WARMTH", color = GlassPalette.CyanGlow, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                Switch(
-                    checked = state.exciterEnabled,
-                    onCheckedChange = { onUpdate(state.copy(exciterEnabled = it)) }
-                )
-            }
-            StudioEffectSlider("Fresh Air Sparkle (8kHz+)", state.airAmount * 100f, 0f..100f, "%", GlassPalette.CyanGlow, state.exciterEnabled) {
-                onUpdate(state.copy(airAmount = it / 100f))
-            }
-            StudioEffectSlider("Analog Tube Warmth", state.tubeWarmth * 100f, 0f..100f, "%", GlassPalette.AmberWarm, state.exciterEnabled) {
-                onUpdate(state.copy(tubeWarmth = it / 100f))
-            }
-        }
-
-        // 5. H-Reverb & Stereo Delay (Dedicated Switch & Full Controls)
-        LiquidGlassCard(modifier = Modifier.fillMaxWidth()) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text("5. H-REVERB & STEREO DELAY", color = GlassPalette.PurpleGlow, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                Switch(
-                    checked = state.reverbEnabled,
-                    onCheckedChange = { onUpdate(state.copy(reverbEnabled = it)) }
-                )
-            }
-            StudioEffectSlider("Reverb Mix", state.reverbMix * 100f, 0f..60f, "%", GlassPalette.PurpleGlow, state.reverbEnabled) {
-                onUpdate(state.copy(reverbMix = it / 100f))
-            }
-            StudioEffectSlider("Room Decay / Size", state.reverbDecay * 100f, 10f..95f, "%", GlassPalette.PurpleGlow, state.reverbEnabled) {
-                onUpdate(state.copy(reverbDecay = it / 100f))
-            }
-            StudioEffectSlider("Echo / Delay Mix", state.delayMix * 100f, 0f..50f, "%", GlassPalette.CyanGlow, state.reverbEnabled) {
-                onUpdate(state.copy(delayMix = it / 100f))
-            }
-            StudioEffectSlider("Delay Time", state.delayTimeMs, 80f..550f, " ms", GlassPalette.CyanGlow, state.reverbEnabled) {
-                onUpdate(state.copy(delayTimeMs = it))
-            }
-        }
-
-        // 6. L2 Broadcast Master Limiter
-        LiquidGlassCard(modifier = Modifier.fillMaxWidth()) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text("6. L2 BROADCAST LIMITER (-0.3 dBFS)", color = GlassPalette.EmeraldMeter, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                Switch(
-                    checked = state.limiterEnabled,
-                    onCheckedChange = { onUpdate(state.copy(limiterEnabled = it)) }
-                )
-            }
-            StudioEffectSlider("Master Output Gain", state.masterGainDb, -12f..15f, " dB", GlassPalette.EmeraldMeter, true) {
-                onUpdate(state.copy(masterGainDb = it))
             }
         }
     }
@@ -515,10 +675,10 @@ fun MultiTrackMixerPanel(
         }
 
         Spacer(Modifier.height(12.dp))
-        StudioEffectSlider("Vocal Level", state.vocalVolume * 100f, 0f..150f, "%", GlassPalette.CyanGlow) {
+        StudioEffectSlider("Vocal Level", state.vocalVolume * 100f, 0f..200f, "%", GlassPalette.CyanGlow) {
             onUpdate(state.copy(vocalVolume = it / 100f))
         }
-        StudioEffectSlider("BGM Music Level", state.bgmVolume * 100f, 0f..100f, "%", GlassPalette.PurpleGlow) {
+        StudioEffectSlider("BGM Music Level", state.bgmVolume * 100f, 0f..150f, "%", GlassPalette.PurpleGlow) {
             onUpdate(state.copy(bgmVolume = it / 100f))
         }
 
@@ -537,7 +697,7 @@ fun MultiTrackMixerPanel(
             )
         }
 
-        StudioEffectSlider("Ducking Depth", state.duckAmount * 100f, 0f..95f, "%", GlassPalette.AmberWarm, state.autoDuckEnabled) {
+        StudioEffectSlider("Ducking Depth", state.duckAmount * 100f, 0f..98f, "%", GlassPalette.AmberWarm, state.autoDuckEnabled) {
             onUpdate(state.copy(duckAmount = it / 100f))
         }
     }
