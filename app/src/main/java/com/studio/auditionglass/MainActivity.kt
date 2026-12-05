@@ -1,0 +1,417 @@
+package com.studio.auditionglass
+
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Bundle
+import android.widget.Toast
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlin.math.abs
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        NativeAudioEngine.initEngine()
+        setContent {
+            MaterialTheme(colorScheme = darkColorScheme()) {
+                AuditionGlassStudioApp()
+            }
+        }
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        NativeAudioEngine.stop()
+    }
+}
+
+@Composable
+fun AuditionGlassStudioApp() {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val ioManager = remember { StudioIoManager(context) }
+
+    var dspState by remember { mutableStateOf(StudioPresets.all.first().state) }
+    var activePresetName by remember { mutableStateOf(StudioPresets.all.first().name) }
+    var vocalPcm by remember { mutableStateOf(FloatArray(0)) }
+    var vocalSampleRate by remember { mutableIntStateOf(48000) }
+    var hasBgm by remember { mutableStateOf(false) }
+
+    var isRecording by remember { mutableStateOf(false) }
+    var isPlaying by remember { mutableStateOf(false) }
+    var isExporting by remember { mutableStateOf(false) }
+    var recordingLevel by remember { mutableFloatStateOf(0f) }
+    var playbackProgress by remember { mutableFloatStateOf(0f) }
+
+    var inputPeak by remember { mutableFloatStateOf(0f) }
+    var outputPeak by remember { mutableFloatStateOf(0f) }
+    var gainReduction by remember { mutableFloatStateOf(0f) }
+
+    var activeTab by remember { mutableIntStateOf(0) } // 0=Rack, 1=EQ, 2=Mixer
+
+    // Apply initial DSP state
+    LaunchedEffect(Unit) {
+        NativeAudioEngine.applyState(dspState)
+    }
+
+    // Live 30fps Meter & Playhead Loop
+    LaunchedEffect(isPlaying) {
+        while (isPlaying) {
+            playbackProgress = NativeAudioEngine.getProgress()
+            val meters = NativeAudioEngine.getLiveMeters()
+            if (meters.size >= 3) {
+                inputPeak = meters[0].coerceIn(0f, 1f)
+                outputPeak = meters[1].coerceIn(0f, 1f)
+                gainReduction = (abs(meters[2]) / 18f).coerceIn(0f, 1f)
+            }
+            if (!NativeAudioEngine.isPlaying()) {
+                isPlaying = false
+            }
+            delay(33L)
+        }
+    }
+
+    fun updateDsp(newState: DspState) {
+        dspState = newState
+        NativeAudioEngine.applyState(newState)
+    }
+
+    val micPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            NativeAudioEngine.stop()
+            isPlaying = false
+            isRecording = true
+            ioManager.startRecording { level -> recordingLevel = level }
+        } else {
+            Toast.makeText(context, "Mic permission required for Studio Recording", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    val vocalImportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.GetContent()
+    ) { uri ->
+        uri?.let {
+            scope.launch {
+                Toast.makeText(context, "Decoding Audio...", Toast.LENGTH_SHORT).show()
+                val (pcm, sr) = ioManager.importAudioUri(it)
+                if (pcm.isNotEmpty()) {
+                    vocalPcm = pcm
+                    vocalSampleRate = sr
+                    NativeAudioEngine.loadVocalPcm(pcm, sr)
+                    playbackProgress = 0f
+                    Toast.makeText(context, "Vocal Loaded (${sr}Hz)", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
+
+    val bgmImportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.GetContent()
+    ) { uri ->
+        uri?.let {
+            scope.launch {
+                val (pcm, _) = ioManager.importAudioUri(it)
+                if (pcm.isNotEmpty()) {
+                    NativeAudioEngine.loadBgmPcm(pcm)
+                    hasBgm = true
+                    Toast.makeText(context, "BGM Track Loaded", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(GlassPalette.DeepSpaceBg)
+            .statusBarsPadding()
+            .navigationBarsPadding()
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            // Top Studio Header Bar
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column {
+                    Text(
+                        "AUDITION GLASS",
+                        color = GlassPalette.TextPrimary,
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        letterSpacing = 1.2.sp
+                    )
+                    Text(
+                        "64-Bit Waves DSP Studio",
+                        color = GlassPalette.CyanGlow,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
+
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    // Master Bypass (A/B Compare)
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(if (dspState.masterBypass) GlassPalette.CrimsonPeak.copy(0.3f) else GlassPalette.CyanGlow.copy(0.2f))
+                            .border(1.dp, if (dspState.masterBypass) GlassPalette.CrimsonPeak else GlassPalette.CyanGlow, RoundedCornerShape(10.dp))
+                            .clickable { updateDsp(dspState.copy(masterBypass = !dspState.masterBypass)) }
+                            .padding(horizontal = 10.dp, vertical = 6.dp)
+                    ) {
+                        Text(
+                            text = if (dspState.masterBypass) "RAW (BYPASS)" else "FX ON",
+                            color = GlassPalette.TextPrimary,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+
+                    // Export WAV Button
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(GlassPalette.EmeraldMeter.copy(0.22f))
+                            .border(1.dp, GlassPalette.EmeraldMeter, RoundedCornerShape(10.dp))
+                            .clickable(enabled = !isExporting && vocalPcm.isNotEmpty()) {
+                                scope.launch {
+                                    isExporting = true
+                                    NativeAudioEngine.stop()
+                                    isPlaying = false
+                                    val rendered = NativeAudioEngine.renderOfflineAudio()
+                                    val path = ioManager.exportToWav(
+                                        rendered,
+                                        vocalSampleRate,
+                                        "StudioMaster_${System.currentTimeMillis()}.wav"
+                                    )
+                                    isExporting = false
+                                    Toast.makeText(context, "Exported: $path", Toast.LENGTH_LONG).show()
+                                }
+                            }
+                            .padding(horizontal = 10.dp, vertical = 6.dp)
+                    ) {
+                        Text(
+                            text = if (isExporting) "SAVING..." else "EXPORT WAV",
+                            color = GlassPalette.EmeraldMeter,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            }
+
+            // Live Broadcast Meters
+            LiquidGlassCard(contentPadding = 10.dp) {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    StudioLevelMeter("OUTPUT", outputPeak, false, Modifier.weight(1f))
+                    StudioLevelMeter("COMP GR", gainReduction, true, Modifier.weight(1f))
+                }
+            }
+
+            // Waveform Editor
+            AuditionWaveformPanel(
+                pcmData = vocalPcm,
+                progress = playbackProgress,
+                isRecording = isRecording,
+                recordingLevel = recordingLevel,
+                onSeek = { ratio ->
+                    playbackProgress = ratio
+                    NativeAudioEngine.seek((ratio * vocalPcm.size).toInt())
+                },
+                onTrim = {
+                    if (vocalPcm.isNotEmpty()) {
+                        vocalPcm = ioManager.trimAudio(vocalPcm, 0.05f, 0.95f)
+                        NativeAudioEngine.loadVocalPcm(vocalPcm, vocalSampleRate)
+                        Toast.makeText(context, "Trimmed 10%", Toast.LENGTH_SHORT).show()
+                    }
+                },
+                onFade = {
+                    if (vocalPcm.isNotEmpty()) {
+                        vocalPcm = ioManager.applyFadeInOut(vocalPcm, vocalSampleRate / 2)
+                        NativeAudioEngine.loadVocalPcm(vocalPcm, vocalSampleRate)
+                        Toast.makeText(context, "Smooth Fade In/Out Applied", Toast.LENGTH_SHORT).show()
+                    }
+                },
+                onNormalize = {
+                    if (vocalPcm.isNotEmpty()) {
+                        vocalPcm = ioManager.normalizeAudio(vocalPcm)
+                        NativeAudioEngine.loadVocalPcm(vocalPcm, vocalSampleRate)
+                        Toast.makeText(context, "Normalized to Studio Peak", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            )
+
+            // Transport Bar: Record | Play/Stop | Import Audio
+            LiquidGlassCard(contentPadding = 10.dp) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    // Import Vocal
+                    IconButton(onClick = { vocalImportLauncher.launch("audio/*") }) {
+                        Icon(Icons.Default.FolderOpen, contentDescription = "Import", tint = GlassPalette.CyanGlow)
+                    }
+
+                    // Record Button
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(54.dp)
+                            .clip(CircleShape)
+                            .background(if (isRecording) GlassPalette.CrimsonPeak else GlassPalette.CrimsonPeak.copy(0.25f))
+                            .border(2.dp, GlassPalette.CrimsonPeak, CircleShape)
+                            .clickable {
+                                if (isRecording) {
+                                    val rec = ioManager.stopRecording()
+                                    isRecording = false
+                                    if (rec.isNotEmpty()) {
+                                        vocalPcm = rec
+                                        vocalSampleRate = StudioIoManager.STUDIO_SAMPLE_RATE
+                                        NativeAudioEngine.loadVocalPcm(rec, vocalSampleRate)
+                                        playbackProgress = 0f
+                                    }
+                                } else {
+                                    val hasPerm = ContextCompat.checkSelfPermission(
+                                        context, Manifest.permission.RECORD_AUDIO
+                                    ) == PackageManager.PERMISSION_GRANTED
+                                    if (hasPerm) {
+                                        NativeAudioEngine.stop()
+                                        isPlaying = false
+                                        isRecording = true
+                                        ioManager.startRecording { recordingLevel = it }
+                                    } else {
+                                        micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                                    }
+                                }
+                            }
+                    ) {
+                        Icon(
+                            imageVector = if (isRecording) Icons.Default.Stop else Icons.Default.Mic,
+                            contentDescription = "Record",
+                            tint = Color.White,
+                            modifier = Modifier.size(26.dp)
+                        )
+                    }
+
+                    // Play / Stop Button
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(54.dp)
+                            .clip(CircleShape)
+                            .background(GlassPalette.CyanGlow.copy(0.22f))
+                            .border(2.dp, GlassPalette.CyanGlow, CircleShape)
+                            .clickable {
+                                if (vocalPcm.isEmpty()) {
+                                    Toast.makeText(context, "Record or Import audio first", Toast.LENGTH_SHORT).show()
+                                } else if (isPlaying) {
+                                    NativeAudioEngine.stop()
+                                    isPlaying = false
+                                } else {
+                                    if (NativeAudioEngine.play()) {
+                                        isPlaying = true
+                                    }
+                                }
+                            }
+                    ) {
+                        Icon(
+                            imageVector = if (isPlaying) Icons.Default.Stop else Icons.Default.PlayArrow,
+                            contentDescription = "Play",
+                            tint = GlassPalette.CyanGlow,
+                            modifier = Modifier.size(30.dp)
+                        )
+                    }
+                }
+            }
+
+            // One-Tap Waves Presets
+            PresetsCarousel(selectedName = activePresetName) { preset ->
+                activePresetName = preset.name
+                updateDsp(preset.state.copy(vocalVolume = dspState.vocalVolume, bgmVolume = dspState.bgmVolume))
+            }
+
+            // Navigation Tabs (Waves Rack | 8-Band EQ | BGM Mixer)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(Color.White.copy(alpha = 0.06f))
+                    .padding(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                val tabs = listOf("Waves Rack", "8-Band EQ", "BGM Mixer")
+                tabs.forEachIndexed { idx, title ->
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(if (activeTab == idx) GlassPalette.CyanGlow.copy(0.25f) else Color.Transparent)
+                            .clickable { activeTab = idx }
+                            .padding(vertical = 10.dp)
+                    ) {
+                        Text(
+                            text = title,
+                            color = if (activeTab == idx) GlassPalette.CyanGlow else GlassPalette.TextSecondary,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            }
+
+            // Active Studio Panel
+            when (activeTab) {
+                0 -> WavesPluginRackPanel(dspState) { updateDsp(it) }
+                1 -> ParametricEqPanel(dspState) { updateDsp(it) }
+                2 -> MultiTrackMixerPanel(
+                    state = dspState,
+                    hasBgm = hasBgm,
+                    onImportBgm = { bgmImportLauncher.launch("audio/*") },
+                    onClearBgm = {
+                        NativeAudioEngine.clearBgm()
+                        hasBgm = false
+                    },
+                    onUpdate = { updateDsp(it) }
+                )
+            }
+
+            Spacer(Modifier.height(24.dp))
+        }
+    }
+}
