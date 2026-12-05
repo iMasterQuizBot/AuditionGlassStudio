@@ -72,7 +72,6 @@ fun AuditionGlassStudioApp() {
     var recordingLevel by remember { mutableFloatStateOf(0f) }
     var playbackProgress by remember { mutableFloatStateOf(0f) }
 
-    var inputPeak by remember { mutableFloatStateOf(0f) }
     var outputPeak by remember { mutableFloatStateOf(0f) }
     var gainReduction by remember { mutableFloatStateOf(0f) }
 
@@ -85,16 +84,30 @@ fun AuditionGlassStudioApp() {
         }
     }
 
+    fun reloadVocal(newPcm: FloatArray) {
+        NativeAudioEngine.stop()
+        isPlaying = false
+        vocalPcm = newPcm
+        playbackProgress = 0f
+        outputPeak = 0f
+        gainReduction = 0f
+        NativeAudioEngine.loadVocalPcm(newPcm, vocalSampleRate)
+    }
+
     LaunchedEffect(Unit) {
         NativeAudioEngine.applyState(dspState)
     }
 
     LaunchedEffect(isPlaying) {
+        if (!isPlaying) {
+            outputPeak = 0f
+            gainReduction = 0f
+            return@LaunchedEffect
+        }
         while (isPlaying) {
             playbackProgress = NativeAudioEngine.getProgress()
             val meters = NativeAudioEngine.getLiveMeters()
             if (meters.size >= 3) {
-                inputPeak = meters[0].coerceIn(0f, 1f)
                 outputPeak = meters[1].coerceIn(0f, 1f)
                 gainReduction = (abs(meters[2]) / 18f).coerceIn(0f, 1f)
             }
@@ -119,7 +132,7 @@ fun AuditionGlassStudioApp() {
             isRecording = true
             ioManager.startRecording { level -> recordingLevel = level }
         } else {
-            Toast.makeText(context, "Mic permission required for Studio Recording", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, "Mic permission required", Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -132,13 +145,11 @@ fun AuditionGlassStudioApp() {
                 val (pcm, sr) = ioManager.importAudioUri(it)
                 if (pcm.isNotEmpty()) {
                     undoStack.clear()
-                    vocalPcm = pcm
                     vocalSampleRate = sr
                     selStart = 0f
                     selEnd = 1f
-                    NativeAudioEngine.loadVocalPcm(pcm, sr)
-                    playbackProgress = 0f
-                    Toast.makeText(context, "Vocal Ready (48kHz Studio PCM)", Toast.LENGTH_SHORT).show()
+                    reloadVocal(pcm)
+                    Toast.makeText(context, "Vocal Loaded (48kHz PCM)", Toast.LENGTH_SHORT).show()
                 }
             }
         }
@@ -154,7 +165,7 @@ fun AuditionGlassStudioApp() {
                 if (pcm.isNotEmpty()) {
                     NativeAudioEngine.loadBgmPcm(pcm)
                     hasBgm = true
-                    Toast.makeText(context, "48kHz BGM Track Synced", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, "48kHz BGM Track Ready", Toast.LENGTH_SHORT).show()
                 }
             }
         }
@@ -230,7 +241,7 @@ fun AuditionGlassStudioApp() {
                                         "StudioMaster_${System.currentTimeMillis()}.wav"
                                     )
                                     isExporting = false
-                                    Toast.makeText(context, "Exported: $path", Toast.LENGTH_LONG).show()
+                                    Toast.makeText(context, "Saved: $path", Toast.LENGTH_LONG).show()
                                 }
                             }
                             .padding(horizontal = 10.dp, vertical = 6.dp)
@@ -268,52 +279,52 @@ fun AuditionGlassStudioApp() {
                     NativeAudioEngine.seek((ratio * vocalPcm.size).toInt())
                 },
                 onTrim = {
-                    if (vocalPcm.isNotEmpty()) {
+                    if (vocalPcm.isEmpty()) return@AuditionWaveformPanel
+                    if (selStart <= 0.01f && selEnd >= 0.99f) {
+                        Toast.makeText(context, "Drag purple handles first to select a part", Toast.LENGTH_SHORT).show()
+                    } else {
                         pushUndo()
-                        vocalPcm = ioManager.trimSelection(vocalPcm, selStart, selEnd)
+                        val trimmed = ioManager.trimSelection(vocalPcm, selStart, selEnd)
                         selStart = 0f; selEnd = 1f
-                        NativeAudioEngine.loadVocalPcm(vocalPcm, vocalSampleRate)
+                        reloadVocal(trimmed)
                         Toast.makeText(context, "Trimmed to Selection", Toast.LENGTH_SHORT).show()
                     }
                 },
                 onCut = {
-                    if (vocalPcm.isNotEmpty()) {
+                    if (vocalPcm.isEmpty()) return@AuditionWaveformPanel
+                    if (selStart <= 0.01f && selEnd >= 0.99f) {
+                        Toast.makeText(context, "Drag purple handles first to select a part to cut", Toast.LENGTH_SHORT).show()
+                    } else {
                         pushUndo()
-                        vocalPcm = ioManager.cutSelection(vocalPcm, selStart, selEnd)
+                        val cut = ioManager.cutSelection(vocalPcm, selStart, selEnd)
                         selStart = 0f; selEnd = 1f
-                        NativeAudioEngine.loadVocalPcm(vocalPcm, vocalSampleRate)
+                        reloadVocal(cut)
                         Toast.makeText(context, "Selection Cut", Toast.LENGTH_SHORT).show()
                     }
                 },
                 onSilence = {
-                    if (vocalPcm.isNotEmpty()) {
-                        pushUndo()
-                        vocalPcm = ioManager.silenceSelection(vocalPcm, selStart, selEnd)
-                        NativeAudioEngine.loadVocalPcm(vocalPcm, vocalSampleRate)
-                        Toast.makeText(context, "Selection Silenced", Toast.LENGTH_SHORT).show()
-                    }
+                    if (vocalPcm.isEmpty()) return@AuditionWaveformPanel
+                    pushUndo()
+                    reloadVocal(ioManager.silenceSelection(vocalPcm, selStart, selEnd))
+                    Toast.makeText(context, "Selection Silenced", Toast.LENGTH_SHORT).show()
                 },
                 onFade = {
-                    if (vocalPcm.isNotEmpty()) {
-                        pushUndo()
-                        vocalPcm = ioManager.applyFadeInOut(vocalPcm, vocalSampleRate / 2)
-                        NativeAudioEngine.loadVocalPcm(vocalPcm, vocalSampleRate)
-                        Toast.makeText(context, "Smooth Fade In/Out Applied", Toast.LENGTH_SHORT).show()
-                    }
+                    if (vocalPcm.isEmpty()) return@AuditionWaveformPanel
+                    pushUndo()
+                    reloadVocal(ioManager.applyFadeInOut(vocalPcm, vocalSampleRate / 2))
+                    Toast.makeText(context, "Fade In/Out Applied", Toast.LENGTH_SHORT).show()
                 },
                 onNormalize = {
-                    if (vocalPcm.isNotEmpty()) {
-                        pushUndo()
-                        vocalPcm = ioManager.normalizeAudio(vocalPcm)
-                        NativeAudioEngine.loadVocalPcm(vocalPcm, vocalSampleRate)
-                        Toast.makeText(context, "Normalized to Studio Peak", Toast.LENGTH_SHORT).show()
-                    }
+                    if (vocalPcm.isEmpty()) return@AuditionWaveformPanel
+                    pushUndo()
+                    reloadVocal(ioManager.normalizeAudio(vocalPcm))
+                    Toast.makeText(context, "Normalized to Studio Peak", Toast.LENGTH_SHORT).show()
                 },
                 onUndo = {
                     if (undoStack.isNotEmpty()) {
-                        vocalPcm = undoStack.removeAt(undoStack.lastIndex)
+                        val prev = undoStack.removeAt(undoStack.lastIndex)
                         selStart = 0f; selEnd = 1f
-                        NativeAudioEngine.loadVocalPcm(vocalPcm, vocalSampleRate)
+                        reloadVocal(prev)
                         Toast.makeText(context, "Undo Applied", Toast.LENGTH_SHORT).show()
                     }
                 }
@@ -343,11 +354,9 @@ fun AuditionGlassStudioApp() {
                                     isRecording = false
                                     if (rec.isNotEmpty()) {
                                         undoStack.clear()
-                                        vocalPcm = rec
                                         vocalSampleRate = StudioIoManager.STUDIO_SAMPLE_RATE
                                         selStart = 0f; selEnd = 1f
-                                        NativeAudioEngine.loadVocalPcm(rec, vocalSampleRate)
-                                        playbackProgress = 0f
+                                        reloadVocal(rec)
                                     }
                                 } else {
                                     val hasPerm = ContextCompat.checkSelfPermission(
@@ -406,6 +415,7 @@ fun AuditionGlassStudioApp() {
             PresetsCarousel(selectedName = activePresetName) { preset ->
                 activePresetName = preset.name
                 updateDsp(preset.state.copy(vocalVolume = dspState.vocalVolume, bgmVolume = dspState.bgmVolume))
+                Toast.makeText(context, "Preset: ${preset.name}", Toast.LENGTH_SHORT).show()
             }
 
             // Navigation Tabs
