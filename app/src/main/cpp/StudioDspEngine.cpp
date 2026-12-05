@@ -153,11 +153,17 @@ public:
                     break;
                 }
             }
-            float vocal = dspChain.processVocalSample(vocalTrack[pos], &meters);
-            float finalSample = hasBgm ? dspChain.mixWithBgm(vocal, bgmTrack[pos % bgmTrack.size()]) : vocal;
+            float vocalL = dspChain.processVocalSample(vocalTrack[pos], &meters);
+            float vocalR = dspChain.getRightChannel(vocalL);
 
-            out[i * 2]     = finalSample;
-            out[i * 2 + 1] = finalSample;
+            if (hasBgm) {
+                float bgm = bgmTrack[pos % bgmTrack.size()];
+                out[i * 2]     = dspChain.mixWithBgm(vocalL, bgm);
+                out[i * 2 + 1] = dspChain.mixWithBgm(vocalR, bgm);
+            } else {
+                out[i * 2]     = vocalL;
+                out[i * 2 + 1] = vocalR;
+            }
             pos++;
         }
         playhead.store(pos);
@@ -265,6 +271,9 @@ Java_com_studio_auditionglass_NativeAudioEngine_updateAllParams(
     jboolean deEssEn, jfloat deEssFreq, jfloat deEssAmt,
     jboolean compEn, jfloat compThresh, jfloat compRatio, jfloat compMakeup,
     jboolean exciterEn, jfloat airAmt, jfloat warmthAmt,
+    jboolean deepEn, jfloat deepSubAmt, jfloat deepChestDb,
+    jboolean crispEn, jfloat crispPres, jfloat crispAir,
+    jboolean tapeEn, jfloat tapeDrive, jfloat stereoWidth,
     jboolean reverbEn, jfloat reverbMix, jfloat reverbDecay, jfloat delayMix, jfloat delayTimeMs,
     jboolean limiterEn, jfloat masterGainDb,
     jfloat vocalVol, jfloat bgmVol, jboolean autoDuck, jfloat duckAmt,
@@ -296,6 +305,18 @@ Java_com_studio_auditionglass_NativeAudioEngine_updateAllParams(
     p.exciterEnabled = exciterEn;
     p.airAmount = airAmt;
     p.tubeWarmth = warmthAmt;
+
+    p.deepVoiceEnabled = deepEn;
+    p.deepSubAmount = deepSubAmt;
+    p.deepChestDb = deepChestDb;
+
+    p.crispAirEnabled = crispEn;
+    p.crispPresence = crispPres;
+    p.crispAir = crispAir;
+
+    p.tapeEnabled = tapeEn;
+    p.tapeDrive = tapeDrive;
+    p.stereoWidth = stereoWidth;
 
     p.reverbEnabled = reverbEn;
     p.reverbMix = reverbMix;
