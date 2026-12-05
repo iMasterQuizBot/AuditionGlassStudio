@@ -217,12 +217,11 @@ fun PresetsCarousel(
     onResetClean: () -> Unit
 ) {
     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        // Clean / Reset Slot
         item {
             val isClean = selectedName == null
             Column(
                 modifier = Modifier
-                    .width(120.dp)
+                    .width(115.dp)
                     .clip(RoundedCornerShape(14.dp))
                     .background(if (isClean) GlassPalette.EmeraldMeter.copy(0.20f) else GlassPalette.GlassSurface)
                     .border(
@@ -241,7 +240,7 @@ fun PresetsCarousel(
             val isSelected = preset.name == selectedName
             Column(
                 modifier = Modifier
-                    .width(155.dp)
+                    .width(160.dp)
                     .clip(RoundedCornerShape(14.dp))
                     .background(
                         if (isSelected) Brush.linearGradient(
@@ -274,9 +273,6 @@ fun PresetsCarousel(
     }
 }
 
-// =========================================================================
-// ADOBE AUDITION STYLE EFFECTS RACK (Add / Remove / Toggle / Expand Slots)
-// =========================================================================
 @Composable
 fun AdobeAuditionEffectsRack(
     rackSlots: List<EffectType>,
@@ -291,7 +287,6 @@ fun AdobeAuditionEffectsRack(
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         LiquidGlassCard(modifier = Modifier.fillMaxWidth()) {
-            // Rack Header + Add Effect Button
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -299,7 +294,7 @@ fun AdobeAuditionEffectsRack(
             ) {
                 Column {
                     Text("EFFECTS RACK", color = GlassPalette.CyanGlow, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold)
-                    Text("${rackSlots.size} / 7 Slots Active", color = GlassPalette.TextSecondary, fontSize = 10.sp)
+                    Text("${rackSlots.size} / ${EffectType.entries.size} Slots Active", color = GlassPalette.TextSecondary, fontSize = 10.sp)
                 }
 
                 Box {
@@ -360,9 +355,9 @@ fun AdobeAuditionEffectsRack(
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        "Rack is Empty — Tap '+ ADD EFFECT' to build your chain",
+                        "Rack is Empty — Tap '+ ADD EFFECT' or pick a Preset above",
                         color = GlassPalette.TextSecondary,
-                        fontSize = 12.sp
+                        fontSize = 11.sp
                     )
                 }
             } else {
@@ -388,7 +383,6 @@ fun AdobeAuditionEffectsRack(
                                 .padding(horizontal = 10.dp, vertical = 9.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            // Slot Number
                             Text(
                                 text = "${index + 1}",
                                 color = GlassPalette.TextSecondary,
@@ -397,7 +391,6 @@ fun AdobeAuditionEffectsRack(
                                 modifier = Modifier.width(18.dp)
                             )
 
-                            // Power Toggle Button
                             Box(
                                 contentAlignment = Alignment.Center,
                                 modifier = Modifier
@@ -417,7 +410,6 @@ fun AdobeAuditionEffectsRack(
 
                             Spacer(Modifier.width(10.dp))
 
-                            // Effect Name
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = effect.title,
@@ -433,7 +425,6 @@ fun AdobeAuditionEffectsRack(
                                 )
                             }
 
-                            // Remove Slot Button
                             IconButton(
                                 onClick = { onRemoveSlot(effect) },
                                 modifier = Modifier.size(28.dp)
@@ -446,7 +437,6 @@ fun AdobeAuditionEffectsRack(
             }
         }
 
-        // Expanded Effect Editor Panel (High-Range Extreme Controls)
         if (selectedSlot != null && rackSlots.contains(selectedSlot)) {
             EffectDetailEditor(selectedSlot, state, onUpdate)
         }
@@ -459,6 +449,9 @@ private fun isEffectEnabled(type: EffectType, s: DspState): Boolean = when (type
     EffectType.DE_ESSER -> s.deEsserEnabled
     EffectType.COMPRESSOR -> s.compEnabled
     EffectType.AIR_WARMTH -> s.exciterEnabled
+    EffectType.DEEP_VOICE -> s.deepVoiceEnabled
+    EffectType.CRISP_AIR -> s.crispAirEnabled
+    EffectType.TAPE_STEREO -> s.tapeEnabled
     EffectType.REVERB_DELAY -> s.reverbEnabled
     EffectType.LIMITER -> s.limiterEnabled
 }
@@ -469,6 +462,9 @@ fun toggleEffect(type: EffectType, s: DspState, enable: Boolean): DspState = whe
     EffectType.DE_ESSER -> s.copy(deEsserEnabled = enable)
     EffectType.COMPRESSOR -> s.copy(compEnabled = enable)
     EffectType.AIR_WARMTH -> s.copy(exciterEnabled = enable)
+    EffectType.DEEP_VOICE -> s.copy(deepVoiceEnabled = enable)
+    EffectType.CRISP_AIR -> s.copy(crispAirEnabled = enable)
+    EffectType.TAPE_STEREO -> s.copy(tapeEnabled = enable)
     EffectType.REVERB_DELAY -> s.copy(reverbEnabled = enable)
     EffectType.LIMITER -> s.copy(limiterEnabled = enable)
 }
@@ -480,6 +476,36 @@ fun EffectDetailEditor(
     onUpdate: (DspState) -> Unit
 ) {
     when (type) {
+        EffectType.CRISP_AIR -> LiquidGlassCard(modifier = Modifier.fillMaxWidth()) {
+            Text("BIGG BOSS CRISP AIR & PRESENCE (0%–200%)", color = GlassPalette.CyanGlow, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(6.dp))
+            StudioEffectSlider("Vocal Bite / Presence (4.2kHz)", state.crispPresence * 100f, 0f..200f, "%", GlassPalette.CyanGlow, state.crispAirEnabled) {
+                onUpdate(state.copy(crispPresence = it / 100f))
+            }
+            StudioEffectSlider("Ultra-Crisp Studio Air (12kHz+)", state.crispAir * 100f, 0f..200f, "%", GlassPalette.EmeraldMeter, state.crispAirEnabled) {
+                onUpdate(state.copy(crispAir = it / 100f))
+            }
+        }
+        EffectType.DEEP_VOICE -> LiquidGlassCard(modifier = Modifier.fillMaxWidth()) {
+            Text("DEEP VOICE & SUB-BASS RESONATOR", color = GlassPalette.PurpleGlow, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(6.dp))
+            StudioEffectSlider("Sub-Harmonic Deep Bass", state.deepSubAmount * 100f, 0f..200f, "%", GlassPalette.PurpleGlow, state.deepVoiceEnabled) {
+                onUpdate(state.copy(deepSubAmount = it / 100f))
+            }
+            StudioEffectSlider("Chest Resonance Boom (95Hz)", state.deepChestDb, 0f..18f, " dB", GlassPalette.AmberWarm, state.deepVoiceEnabled) {
+                onUpdate(state.copy(deepChestDb = it))
+            }
+        }
+        EffectType.TAPE_STEREO -> LiquidGlassCard(modifier = Modifier.fillMaxWidth()) {
+            Text("ANALOG TAPE & STEREO BODY", color = GlassPalette.AmberWarm, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(6.dp))
+            StudioEffectSlider("Film Tape Saturation Drive", state.tapeDrive * 100f, 0f..200f, "%", GlassPalette.AmberWarm, state.tapeEnabled) {
+                onUpdate(state.copy(tapeDrive = it / 100f))
+            }
+            StudioEffectSlider("Stereo Widener (Big Voice)", state.stereoWidth * 100f, 0f..100f, "%", GlassPalette.CyanGlow, state.tapeEnabled) {
+                onUpdate(state.copy(stereoWidth = it / 100f))
+            }
+        }
         EffectType.PARAMETRIC_EQ -> ParametricEqPanel(state, onUpdate)
         EffectType.NOISE_CLEANER -> LiquidGlassCard(modifier = Modifier.fillMaxWidth()) {
             Text("CLARITY SPECTRAL NOISE CLEANER (HIGH RANGE)", color = GlassPalette.CyanGlow, fontSize = 12.sp, fontWeight = FontWeight.Bold)
