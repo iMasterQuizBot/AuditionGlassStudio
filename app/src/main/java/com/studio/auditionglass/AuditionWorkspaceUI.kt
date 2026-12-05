@@ -29,7 +29,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.abs
 
-// 1. Adobe Audition Style Interactive Waveform View (with Selection, Cut, Trim, Silence & Undo)
 @Composable
 fun AuditionWaveformPanel(
     pcmData: FloatArray,
@@ -48,6 +47,8 @@ fun AuditionWaveformPanel(
     onNormalize: () -> Unit,
     onUndo: () -> Unit
 ) {
+    val totalSec = pcmData.size / 48000f
+
     LiquidGlassCard(modifier = Modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -74,7 +75,7 @@ fun AuditionWaveformPanel(
                     )
                 }
                 Text(
-                    text = if (pcmData.isEmpty()) "No Audio" else "${String.format("%.1f", pcmData.size / 48000f)}s",
+                    text = if (pcmData.isEmpty()) "No Audio" else "${String.format("%.1f", totalSec)}s",
                     color = GlassPalette.TextSecondary,
                     fontSize = 11.sp
                 )
@@ -112,11 +113,10 @@ fun AuditionWaveformPanel(
                         cap = StrokeCap.Round
                     )
                 } else if (pcmData.isNotEmpty()) {
-                    // Selection Highlight Region
                     val sx = size.width * selStart.coerceIn(0f, 1f)
                     val ex = size.width * selEnd.coerceIn(0f, 1f)
                     drawRect(
-                        color = GlassPalette.PurpleGlow.copy(alpha = 0.22f),
+                        color = GlassPalette.PurpleGlow.copy(alpha = 0.24f),
                         topLeft = Offset(sx, 0f),
                         size = Size((ex - sx).coerceAtLeast(2f), size.height)
                     )
@@ -144,7 +144,6 @@ fun AuditionWaveformPanel(
                         )
                     }
 
-                    // Selection Borders & Playhead
                     drawLine(GlassPalette.PurpleGlow, Offset(sx, 0f), Offset(sx, size.height), 2.5f)
                     drawLine(GlassPalette.PurpleGlow, Offset(ex, 0f), Offset(ex, size.height), 2.5f)
                     val playX = size.width * progress.coerceIn(0f, 1f)
@@ -153,8 +152,17 @@ fun AuditionWaveformPanel(
             }
         }
 
-        // Precision Start & End Selection Slider
         if (pcmData.isNotEmpty()) {
+            Spacer(Modifier.height(4.dp))
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text(
+                    "Selection: ${String.format("%.1f", selStart * totalSec)}s – ${String.format("%.1f", selEnd * totalSec)}s",
+                    color = GlassPalette.PurpleGlow,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Text("Drag handles to Trim / Cut", color = GlassPalette.TextSecondary, fontSize = 10.sp)
+            }
             RangeSlider(
                 value = selStart..selEnd,
                 onValueChange = { range -> onSelectionChange(range.start, range.endInclusive) },
@@ -168,7 +176,6 @@ fun AuditionWaveformPanel(
             Spacer(Modifier.height(10.dp))
         }
 
-        // Pro Edit Toolbar
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             GlassActionChip("Trim", Icons.Default.Crop, Modifier.weight(1f), onTrim)
             GlassActionChip("Cut", Icons.Default.ContentCut, Modifier.weight(1f), onCut)
@@ -205,7 +212,6 @@ fun GlassActionChip(
     }
 }
 
-// 2. One-Tap Studio Presets Carousel
 @Composable
 fun PresetsCarousel(
     selectedName: String,
@@ -250,7 +256,6 @@ fun PresetsCarousel(
     }
 }
 
-// 3. Interactive 8-Band Waves Q10/F6 Parametric EQ Panel
 @Composable
 fun ParametricEqPanel(
     state: DspState,
@@ -272,7 +277,6 @@ fun ParametricEqPanel(
             )
         }
 
-        // Live EQ Curve Visualization
         Canvas(
             modifier = Modifier
                 .fillMaxWidth()
@@ -301,7 +305,6 @@ fun ParametricEqPanel(
 
         Spacer(Modifier.height(10.dp))
 
-        // 8 Band Sliders
         state.eqGains.forEachIndexed { index, gain ->
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -321,6 +324,7 @@ fun ParametricEqPanel(
                         onUpdate(state.copy(eqGains = updated))
                     },
                     valueRange = -12f..12f,
+                    enabled = state.eqEnabled,
                     modifier = Modifier.weight(1f),
                     colors = SliderDefaults.colors(
                         thumbColor = GlassPalette.CyanGlow,
@@ -338,128 +342,149 @@ fun ParametricEqPanel(
     }
 }
 
-// 4. Complete Waves Vocal Plugin Rack (Clarity, CLA-76, De-Esser, Fresh Air, H-Reverb, L2)
 @Composable
 fun WavesPluginRackPanel(
     state: DspState,
     onUpdate: (DspState) -> Unit
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        // Module 1: Clarity Spectral Noise Cleaner & De-Esser
+        // 1. Clarity Spectral Noise Cleaner
         LiquidGlassCard(modifier = Modifier.fillMaxWidth()) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("CLARITY SPECTRAL NOISE & DE-ESSER", color = GlassPalette.CyanGlow, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                Text("1. CLARITY SPECTRAL NOISE CLEANER", color = GlassPalette.CyanGlow, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 Switch(
                     checked = state.noiseGateEnabled,
                     onCheckedChange = { onUpdate(state.copy(noiseGateEnabled = it)) }
                 )
             }
-            Spacer(Modifier.height(8.dp))
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                StudioRotaryKnob("Low-Cut", state.hpfFreqHz, 20f..180f, "Hz", GlassPalette.CyanGlow) {
-                    onUpdate(state.copy(hpfFreqHz = it))
-                }
-                StudioRotaryKnob("Gate Thr", state.noiseThresholdDb, -65f..-20f, "dB", GlassPalette.CyanGlow) {
-                    onUpdate(state.copy(noiseThresholdDb = it))
-                }
-                StudioRotaryKnob("Clean Amt", state.noiseReductionAmt * 100f, 0f..100f, "%", GlassPalette.EmeraldMeter) {
-                    onUpdate(state.copy(noiseReductionAmt = it / 100f))
-                }
-                StudioRotaryKnob("De-Esser", state.deEsserAmount * 100f, 0f..100f, "%", GlassPalette.AmberWarm) {
-                    onUpdate(state.copy(deEsserAmount = it / 100f))
-                }
+            StudioEffectSlider("Low-Cut Rumble Filter", state.hpfFreqHz, 20f..200f, " Hz", GlassPalette.CyanGlow, state.noiseGateEnabled) {
+                onUpdate(state.copy(hpfFreqHz = it))
+            }
+            StudioEffectSlider("Noise Threshold", state.noiseThresholdDb, -60f..-12f, " dB", GlassPalette.CyanGlow, state.noiseGateEnabled) {
+                onUpdate(state.copy(noiseThresholdDb = it))
+            }
+            StudioEffectSlider("Noise Reduction Strength", state.noiseReductionAmt * 100f, 0f..100f, "%", GlassPalette.EmeraldMeter, state.noiseGateEnabled) {
+                onUpdate(state.copy(noiseReductionAmt = it / 100f))
             }
         }
 
-        // Module 2: CLA-76 / RVox Vocal Compressor
+        // 2. Sibilance Split-Band De-Esser
         LiquidGlassCard(modifier = Modifier.fillMaxWidth()) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("CLA-76 / RVOX COMPRESSOR", color = GlassPalette.AmberWarm, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                Text("2. SIBILANCE DE-ESSER ('S'/'SH' CONTROL)", color = GlassPalette.AmberWarm, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                Switch(
+                    checked = state.deEsserEnabled,
+                    onCheckedChange = { onUpdate(state.copy(deEsserEnabled = it)) }
+                )
+            }
+            StudioEffectSlider("Target Frequency", state.deEsserFreqHz, 4000f..9500f, " Hz", GlassPalette.AmberWarm, state.deEsserEnabled) {
+                onUpdate(state.copy(deEsserFreqHz = it))
+            }
+            StudioEffectSlider("De-Esser Amount", state.deEsserAmount * 100f, 0f..100f, "%", GlassPalette.AmberWarm, state.deEsserEnabled) {
+                onUpdate(state.copy(deEsserAmount = it / 100f))
+            }
+        }
+
+        // 3. CLA-76 / RVox Vocal Compressor
+        LiquidGlassCard(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("3. CLA-76 / RVOX COMPRESSOR", color = GlassPalette.AmberWarm, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 Switch(
                     checked = state.compEnabled,
                     onCheckedChange = { onUpdate(state.copy(compEnabled = it)) }
                 )
             }
-            Spacer(Modifier.height(8.dp))
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                StudioRotaryKnob("Threshold", state.compThresholdDb, -36f..-2f, "dB", GlassPalette.AmberWarm) {
-                    onUpdate(state.copy(compThresholdDb = it))
-                }
-                StudioRotaryKnob("Ratio", state.compRatio, 1f..10f, ":1", GlassPalette.AmberWarm) {
-                    onUpdate(state.copy(compRatio = it))
-                }
-                StudioRotaryKnob("Makeup", state.compMakeupDb, 0f..14f, "dB", GlassPalette.EmeraldMeter) {
-                    onUpdate(state.copy(compMakeupDb = it))
-                }
+            StudioEffectSlider("Threshold", state.compThresholdDb, -40f..-2f, " dB", GlassPalette.AmberWarm, state.compEnabled) {
+                onUpdate(state.copy(compThresholdDb = it))
+            }
+            StudioEffectSlider("Compression Ratio", state.compRatio, 1f..12f, ":1", GlassPalette.AmberWarm, state.compEnabled) {
+                onUpdate(state.copy(compRatio = it))
+            }
+            StudioEffectSlider("Makeup Punch Gain", state.compMakeupDb, 0f..18f, " dB", GlassPalette.EmeraldMeter, state.compEnabled) {
+                onUpdate(state.copy(compMakeupDb = it))
             }
         }
 
-        // Module 3: Aphex Fresh Air, Tube Warmth & H-Reverb
+        // 4. Aphex Fresh Air & Analog Tube Warmth
         LiquidGlassCard(modifier = Modifier.fillMaxWidth()) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("FRESH AIR, WARMTH & H-REVERB", color = GlassPalette.PurpleGlow, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                Text("4. APHEX FRESH AIR & TUBE WARMTH", color = GlassPalette.CyanGlow, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 Switch(
                     checked = state.exciterEnabled,
                     onCheckedChange = { onUpdate(state.copy(exciterEnabled = it)) }
                 )
             }
-            Spacer(Modifier.height(8.dp))
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                StudioRotaryKnob("Fresh Air", state.airAmount * 100f, 0f..100f, "%", GlassPalette.CyanGlow) {
-                    onUpdate(state.copy(airAmount = it / 100f))
-                }
-                StudioRotaryKnob("Warmth", state.tubeWarmth * 100f, 0f..100f, "%", GlassPalette.AmberWarm) {
-                    onUpdate(state.copy(tubeWarmth = it / 100f))
-                }
-                StudioRotaryKnob("Reverb", state.reverbMix * 100f, 0f..50f, "%", GlassPalette.PurpleGlow) {
-                    onUpdate(state.copy(reverbMix = it / 100f))
-                }
-                StudioRotaryKnob("Delay", state.delayMix * 100f, 0f..40f, "%", GlassPalette.PurpleGlow) {
-                    onUpdate(state.copy(delayMix = it / 100f))
-                }
+            StudioEffectSlider("Fresh Air Sparkle (8kHz+)", state.airAmount * 100f, 0f..100f, "%", GlassPalette.CyanGlow, state.exciterEnabled) {
+                onUpdate(state.copy(airAmount = it / 100f))
+            }
+            StudioEffectSlider("Analog Tube Warmth", state.tubeWarmth * 100f, 0f..100f, "%", GlassPalette.AmberWarm, state.exciterEnabled) {
+                onUpdate(state.copy(tubeWarmth = it / 100f))
             }
         }
 
-        // Module 4: L2 Broadcast Master Limiter
+        // 5. H-Reverb & Stereo Delay (Dedicated Switch & Full Controls)
         LiquidGlassCard(modifier = Modifier.fillMaxWidth()) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("L2 BROADCAST LIMITER (-0.3 dBFS)", color = GlassPalette.EmeraldMeter, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                Text("5. H-REVERB & STEREO DELAY", color = GlassPalette.PurpleGlow, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                Switch(
+                    checked = state.reverbEnabled,
+                    onCheckedChange = { onUpdate(state.copy(reverbEnabled = it)) }
+                )
+            }
+            StudioEffectSlider("Reverb Mix", state.reverbMix * 100f, 0f..60f, "%", GlassPalette.PurpleGlow, state.reverbEnabled) {
+                onUpdate(state.copy(reverbMix = it / 100f))
+            }
+            StudioEffectSlider("Room Decay / Size", state.reverbDecay * 100f, 10f..95f, "%", GlassPalette.PurpleGlow, state.reverbEnabled) {
+                onUpdate(state.copy(reverbDecay = it / 100f))
+            }
+            StudioEffectSlider("Echo / Delay Mix", state.delayMix * 100f, 0f..50f, "%", GlassPalette.CyanGlow, state.reverbEnabled) {
+                onUpdate(state.copy(delayMix = it / 100f))
+            }
+            StudioEffectSlider("Delay Time", state.delayTimeMs, 80f..550f, " ms", GlassPalette.CyanGlow, state.reverbEnabled) {
+                onUpdate(state.copy(delayTimeMs = it))
+            }
+        }
+
+        // 6. L2 Broadcast Master Limiter
+        LiquidGlassCard(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("6. L2 BROADCAST LIMITER (-0.3 dBFS)", color = GlassPalette.EmeraldMeter, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 Switch(
                     checked = state.limiterEnabled,
                     onCheckedChange = { onUpdate(state.copy(limiterEnabled = it)) }
                 )
             }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Master Gain", color = GlassPalette.TextSecondary, fontSize = 12.sp, modifier = Modifier.width(84.dp))
-                Slider(
-                    value = state.masterGainDb,
-                    onValueChange = { onUpdate(state.copy(masterGainDb = it)) },
-                    valueRange = -12f..12f,
-                    modifier = Modifier.weight(1f)
-                )
-                Text("${String.format("%.1f", state.masterGainDb)} dB", color = GlassPalette.TextPrimary, fontSize = 12.sp)
+            StudioEffectSlider("Master Output Gain", state.masterGainDb, -12f..15f, " dB", GlassPalette.EmeraldMeter, true) {
+                onUpdate(state.copy(masterGainDb = it))
             }
         }
     }
 }
 
-// 5. Multi-Track BGM & Auto-Ducking Mixer
 @Composable
 fun MultiTrackMixerPanel(
     state: DspState,
@@ -490,19 +515,12 @@ fun MultiTrackMixerPanel(
         }
 
         Spacer(Modifier.height(12.dp))
-        Text("Vocal Level: ${(state.vocalVolume * 100).toInt()}%", color = GlassPalette.TextPrimary, fontSize = 12.sp)
-        Slider(
-            value = state.vocalVolume,
-            onValueChange = { onUpdate(state.copy(vocalVolume = it)) },
-            valueRange = 0f..1.5f
-        )
-
-        Text("BGM Music Level: ${(state.bgmVolume * 100).toInt()}%", color = GlassPalette.TextPrimary, fontSize = 12.sp)
-        Slider(
-            value = state.bgmVolume,
-            onValueChange = { onUpdate(state.copy(bgmVolume = it)) },
-            valueRange = 0f..1.0f
-        )
+        StudioEffectSlider("Vocal Level", state.vocalVolume * 100f, 0f..150f, "%", GlassPalette.CyanGlow) {
+            onUpdate(state.copy(vocalVolume = it / 100f))
+        }
+        StudioEffectSlider("BGM Music Level", state.bgmVolume * 100f, 0f..100f, "%", GlassPalette.PurpleGlow) {
+            onUpdate(state.copy(bgmVolume = it / 100f))
+        }
 
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -517,6 +535,10 @@ fun MultiTrackMixerPanel(
                 checked = state.autoDuckEnabled,
                 onCheckedChange = { onUpdate(state.copy(autoDuckEnabled = it)) }
             )
+        }
+
+        StudioEffectSlider("Ducking Depth", state.duckAmount * 100f, 0f..95f, "%", GlassPalette.AmberWarm, state.autoDuckEnabled) {
+            onUpdate(state.copy(duckAmount = it / 100f))
         }
     }
 }
