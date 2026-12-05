@@ -55,12 +55,19 @@ fun AuditionGlassStudioApp() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val ioManager = remember { StudioIoManager(context) }
+    val presetStorage = remember { PresetStorageManager(context) }
 
     // Clean Start: No preset pre-selected, Empty Audition Rack
     var dspState by remember { mutableStateOf(DspState()) }
     var activePresetName by remember { mutableStateOf<String?>(null) }
     val rackSlots = remember { mutableStateListOf<EffectType>() }
     var selectedSlot by remember { mutableStateOf<EffectType?>(null) }
+    var customPresets by remember { mutableStateOf(presetStorage.loadCustomPresets()) }
+
+    // Dialog States
+    var showPresetsDialog by remember { mutableStateOf(false) }
+    var showSavePresetDialog by remember { mutableStateOf(false) }
+    var showSettingsDialog by remember { mutableStateOf(false) }
 
     var vocalPcm by remember { mutableStateOf(FloatArray(0)) }
     var vocalSampleRate by remember { mutableIntStateOf(StudioIoManager.STUDIO_SAMPLE_RATE) }
@@ -99,6 +106,19 @@ fun AuditionGlassStudioApp() {
         NativeAudioEngine.loadVocalPcm(newPcm, vocalSampleRate)
     }
 
+    fun updateDsp(newState: DspState) {
+        dspState = newState
+        NativeAudioEngine.applyState(newState)
+    }
+
+    fun applyPreset(preset: StudioPreset) {
+        activePresetName = preset.name
+        rackSlots.clear()
+        rackSlots.addAll(preset.activeSlots)
+        selectedSlot = preset.activeSlots.firstOrNull()
+        updateDsp(preset.state.copy(vocalVolume = dspState.vocalVolume, bgmVolume = dspState.bgmVolume))
+    }
+
     LaunchedEffect(Unit) {
         NativeAudioEngine.applyState(dspState)
         NativeAudioEngine.setLooping(isLooping)
@@ -122,11 +142,6 @@ fun AuditionGlassStudioApp() {
             }
             delay(33L)
         }
-    }
-
-    fun updateDsp(newState: DspState) {
-        dspState = newState
-        NativeAudioEngine.applyState(newState)
     }
 
     val micPermissionLauncher = rememberLauncherForActivityResult(
@@ -177,6 +192,21 @@ fun AuditionGlassStudioApp() {
         }
     }
 
+    val presetImportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.GetContent()
+    ) { uri ->
+        uri?.let {
+            val imported = presetStorage.importPresetFromUri(it)
+            if (imported != null) {
+                customPresets = presetStorage.saveCustomPreset(imported)
+                applyPreset(imported)
+                Toast.makeText(context, "Imported Preset: ${imported.name}", Toast.LENGTH_SHORT).show()
+            } else {
+                Toast.makeText(context, "Invalid Preset JSON file", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -191,7 +221,7 @@ fun AuditionGlassStudioApp() {
                 .padding(horizontal = 14.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // Top Studio Header Bar
+            // Top Studio Header Bar (With Three-Dot Settings Menu)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -201,26 +231,29 @@ fun AuditionGlassStudioApp() {
                     Text(
                         "AUDITION GLASS",
                         color = GlassPalette.TextPrimary,
-                        fontSize = 18.sp,
+                        fontSize = 17.sp,
                         fontWeight = FontWeight.ExtraBold,
-                        letterSpacing = 1.2.sp
+                        letterSpacing = 1.1.sp
                     )
                     Text(
-                        "Pro Rack • High-Range DSP",
+                        "15-FX Pro Studio DSP",
                         color = GlassPalette.CyanGlow,
-                        fontSize = 11.sp,
+                        fontSize = 10.sp,
                         fontWeight = FontWeight.Medium
                     )
                 }
 
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(10.dp))
                             .background(if (dspState.masterBypass) GlassPalette.CrimsonPeak.copy(0.3f) else GlassPalette.CyanGlow.copy(0.2f))
                             .border(1.dp, if (dspState.masterBypass) GlassPalette.CrimsonPeak else GlassPalette.CyanGlow, RoundedCornerShape(10.dp))
                             .clickable { updateDsp(dspState.copy(masterBypass = !dspState.masterBypass)) }
-                            .padding(horizontal = 10.dp, vertical = 6.dp)
+                            .padding(horizontal = 9.dp, vertical = 6.dp)
                     ) {
                         Text(
                             text = if (dspState.masterBypass) "RAW" else "FX ON",
@@ -250,13 +283,25 @@ fun AuditionGlassStudioApp() {
                                     Toast.makeText(context, "Saved: $path", Toast.LENGTH_LONG).show()
                                 }
                             }
-                            .padding(horizontal = 10.dp, vertical = 6.dp)
+                            .padding(horizontal = 9.dp, vertical = 6.dp)
                     ) {
                         Text(
                             text = if (isExporting) "SAVING..." else "EXPORT",
                             color = GlassPalette.EmeraldMeter,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold
+                        )
+                    }
+
+                    // Three-Dot Settings Icon
+                    IconButton(
+                        onClick = { showSettingsDialog = true },
+                        modifier = Modifier.size(34.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.MoreVert,
+                            contentDescription = "Settings",
+                            tint = GlassPalette.TextPrimary
                         )
                     }
                 }
@@ -347,7 +392,6 @@ fun AuditionGlassStudioApp() {
                         Icon(Icons.Default.FolderOpen, contentDescription = "Import", tint = GlassPalette.CyanGlow)
                     }
 
-                    // Record Button
                     Box(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
@@ -388,7 +432,6 @@ fun AuditionGlassStudioApp() {
                         )
                     }
 
-                    // Play / Stop Button
                     Box(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
@@ -417,7 +460,6 @@ fun AuditionGlassStudioApp() {
                         )
                     }
 
-                    // Loop Playback Toggle Button
                     IconButton(onClick = {
                         isLooping = !isLooping
                         NativeAudioEngine.setLooping(isLooping)
@@ -432,25 +474,7 @@ fun AuditionGlassStudioApp() {
                 }
             }
 
-            // Optional Presets (Clean by Default)
-            PresetsCarousel(
-                selectedName = activePresetName,
-                onSelect = { preset ->
-                    activePresetName = preset.name
-                    rackSlots.clear()
-                    rackSlots.addAll(preset.activeSlots)
-                    selectedSlot = preset.activeSlots.firstOrNull()
-                    updateDsp(preset.state.copy(vocalVolume = dspState.vocalVolume, bgmVolume = dspState.bgmVolume))
-                },
-                onResetClean = {
-                    activePresetName = null
-                    rackSlots.clear()
-                    selectedSlot = null
-                    updateDsp(DspState(vocalVolume = dspState.vocalVolume, bgmVolume = dspState.bgmVolume))
-                }
-            )
-
-            // Clean 2-Tab Navigation: Effects Rack | BGM Mixer
+            // 2-Tab Navigation: Effects Rack | BGM Mixer
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -485,7 +509,16 @@ fun AuditionGlassStudioApp() {
                 0 -> AdobeAuditionEffectsRack(
                     rackSlots = rackSlots,
                     selectedSlot = selectedSlot,
+                    activePresetName = activePresetName,
                     state = dspState,
+                    onOpenPresets = { showPresetsDialog = true },
+                    onSavePresetClick = {
+                        if (rackSlots.isEmpty()) {
+                            Toast.makeText(context, "Add at least 1 effect first", Toast.LENGTH_SHORT).show()
+                        } else {
+                            showSavePresetDialog = true
+                        }
+                    },
                     onAddSlot = { effect ->
                         if (!rackSlots.contains(effect)) {
                             rackSlots.add(effect)
@@ -519,5 +552,71 @@ fun AuditionGlassStudioApp() {
 
             Spacer(Modifier.height(24.dp))
         }
+    }
+
+    // 1. Preset Picker Dialog
+    if (showPresetsDialog) {
+        PresetPickerDialog(
+            customPresets = customPresets,
+            activePresetName = activePresetName,
+            onSelect = { applyPreset(it) },
+            onResetClean = {
+                activePresetName = null
+                rackSlots.clear()
+                selectedSlot = null
+                updateDsp(DspState(vocalVolume = dspState.vocalVolume, bgmVolume = dspState.bgmVolume))
+            },
+            onDismiss = { showPresetsDialog = false }
+        )
+    }
+
+    // 2. Save Custom Preset Dialog
+    if (showSavePresetDialog) {
+        SavePresetDialog(
+            onSave = { name ->
+                val newPreset = StudioPreset(
+                    name = name,
+                    subtitle = "Custom User Preset",
+                    activeSlots = rackSlots.toList(),
+                    state = dspState
+                )
+                customPresets = presetStorage.saveCustomPreset(newPreset)
+                activePresetName = name
+                Toast.makeText(context, "Preset Saved: $name", Toast.LENGTH_SHORT).show()
+            },
+            onDismiss = { showSavePresetDialog = false }
+        )
+    }
+
+    // 3. Three-Dot Settings & Preset Share/Download Dialog
+    if (showSettingsDialog) {
+        StudioSettingsDialog(
+            customPresets = customPresets,
+            isLooping = isLooping,
+            onToggleLoop = {
+                isLooping = it
+                NativeAudioEngine.setLooping(it)
+            },
+            onImportPresetFile = {
+                showSettingsDialog = false
+                presetImportLauncher.launch("*/*")
+            },
+            onDownloadPreset = { preset ->
+                try {
+                    val path = presetStorage.downloadPresetFile(preset)
+                    Toast.makeText(context, "Downloaded: $path", Toast.LENGTH_LONG).show()
+                } catch (e: Exception) {
+                    Toast.makeText(context, "Download failed", Toast.LENGTH_SHORT).show()
+                }
+            },
+            onSharePreset = { preset ->
+                presetStorage.sharePreset(preset)
+            },
+            onDeletePreset = { preset ->
+                customPresets = presetStorage.deleteCustomPreset(preset.name)
+                Toast.makeText(context, "Deleted: ${preset.name}", Toast.LENGTH_SHORT).show()
+            },
+            onDismiss = { showSettingsDialog = false }
+        )
     }
 }
