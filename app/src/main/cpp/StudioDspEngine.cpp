@@ -1,0 +1,307 @@
+#include <jni.h>
+#include <oboe/Oboe.h>
+#include <vector>
+#include <mutex>
+#include <atomic>
+#include <algorithm>
+#include "WavesPluginsSuite.h"
+
+class NativeStudioEngine : public oboe::AudioStreamDataCallback {
+public:
+    NativeStudioEngine() {
+        dspChain.prepare(48000.0);
+        dspChain.updateParameters(currentParams);
+    }
+
+    ~NativeStudioEngine() {
+        stopPlayback();
+    }
+
+    void setVocalBuffer(const float* data, size_t length, int sr) {
+        std::lock_guard<std::mutex> lock(bufferMutex);
+        vocalTrack.assign(data, data + length);
+        sampleRate = sr;
+        playhead.store(0);
+        dspChain.prepare(static_cast<double>(sr));
+        dspChain.updateParameters(currentParams);
+    }
+
+    void setBgmBuffer(const float* data, size_t length) {
+        std::lock_guard<std::mutex> lock(bufferMutex);
+        bgmTrack.assign(data, data + length);
+    }
+
+    void clearBgm() {
+        std::lock_guard<std::mutex> lock(bufferMutex);
+        bgmTrack.clear();
+    }
+
+    void updateParams(const StudioDspParams& newParams) {
+        std::lock_guard<std::mutex> lock(paramMutex);
+        currentParams = newParams;
+        paramsDirty.store(true);
+    }
+
+    bool startPlayback() {
+        stopPlayback();
+        oboe::AudioStreamBuilder builder;
+        builder.setDirection(oboe::Direction::Output)
+               ->setPerformanceMode(oboe::PerformanceMode::LowLatency)
+               ->setSharingMode(oboe::SharingMode::Shared)
+               ->setFormat(oboe::AudioFormat::Float)
+               ->setChannelCount(oboe::ChannelCount::Stereo)
+               ->setSampleRate(sampleRate)
+               ->setDataCallback(this);
+
+        oboe::Result result = builder.openStream(outputStream);
+        if (result != oboe::Result::OK) return false;
+
+        isPlaying.store(true);
+        return outputStream->requestStart() == oboe::Result::OK;
+    }
+
+    void stopPlayback() {
+        isPlaying.store(false);
+        if (outputStream) {
+            outputStream->stop();
+            outputStream->close();
+            outputStream.reset();
+        }
+    }
+
+    void seekTo(size_t sampleIndex) {
+        std::lock_guard<std::mutex> lock(bufferMutex);
+        if (!vocalTrack.empty()) {
+            playhead.store(std::min(sampleIndex, vocalTrack.size() - 1));
+        }
+    }
+
+    float getProgress() const {
+        size_t total = vocalTrack.size();
+        if (total == 0) return 0.0f;
+        return static_cast<float>(playhead.load()) / static_cast<float>(total);
+    }
+
+    bool getIsPlaying() const { return isPlaying.load(); }
+
+    // Offline Super-Fast Studio Render for WAV Export
+    std::vector<float> renderOffline() {
+        std::lock_guard<std::mutex> lock(bufferMutex);
+        if (vocalTrack.empty()) return {};
+
+        WavesStudioChain offlineChain;
+        offlineChain.prepare(static_cast<double>(sampleRate));
+        {
+            std::lock_guard<std::mutex> pLock(paramMutex);
+            offlineChain.updateParameters(currentParams);
+        }
+
+        std::vector<float> rendered(vocalTrack.size(), 0.0f);
+        bool hasBgm = !bgmTrack.empty();
+
+        for (size_t i = 0; i < vocalTrack.size(); ++i) {
+            float processed = offlineChain.processVocalSample(vocalTrack[i], nullptr);
+            if (hasBgm) {
+                float bgmSample = bgmTrack[i % bgmTrack.size()];
+                rendered[i] = offlineChain.mixWithBgm(processed, bgmSample);
+            } else {
+                rendered[i] = processed;
+            }
+        }
+        return rendered;
+    }
+
+    oboe::DataCallbackResult onAudioReady(
+        oboe::AudioStream* /*stream*/,
+        void* audioData,
+        int32_t numFrames
+    ) override {
+        auto* out = static_cast<float*>(audioData);
+        if (paramsDirty.exchange(false)) {
+            std::lock_guard<std::mutex> pLock(paramMutex);
+            dspChain.updateParameters(currentParams);
+        }
+
+        std::unique_lock<std::mutex> lock(bufferMutex, std::try_to_lock);
+        if (!lock.owns_lock() || vocalTrack.empty() || !isPlaying.load()) {
+            std::fill(out, out + numFrames * 2, 0.0f);
+            return oboe::DataCallbackResult::Continue;
+        }
+
+        size_t pos = playhead.load();
+        size_t total = vocalTrack.size();
+        bool hasBgm = !bgmTrack.empty();
+
+        for (int32_t i = 0; i < numFrames; ++i) {
+            if (pos >= total) {
+                pos = 0; // Loop smoothly or stop
+                isPlaying.store(false);
+                std::fill(out + i * 2, out + numFrames * 2, 0.0f);
+                break;
+            }
+            float vocal = dspChain.processVocalSample(vocalTrack[pos], &meters);
+            float finalSample = hasBgm ? dspChain.mixWithBgm(vocal, bgmTrack[pos % bgmTrack.size()]) : vocal;
+
+            out[i * 2]     = finalSample; // Left
+            out[i * 2 + 1] = finalSample; // Right
+            pos++;
+        }
+        playhead.store(pos);
+        return oboe::DataCallbackResult::Continue;
+    }
+
+    LiveMeters meters;
+
+private:
+    std::shared_ptr<oboe::AudioStream> outputStream;
+    WavesStudioChain dspChain;
+    StudioDspParams currentParams;
+    std::atomic<bool> paramsDirty{false};
+    std::atomic<bool> isPlaying{false};
+    std::atomic<size_t> playhead{0};
+    int sampleRate = 48000;
+
+    std::vector<float> vocalTrack;
+    std::vector<float> bgmTrack;
+    std::mutex bufferMutex;
+    std::mutex paramMutex;
+};
+
+static NativeStudioEngine* gEngine = nullptr;
+
+extern "C" {
+
+JNIEXPORT void JNICALL
+Java_com_studio_auditionglass_NativeAudioEngine_initEngine(JNIEnv*, jobject) {
+    if (!gEngine) gEngine = new NativeStudioEngine();
+}
+
+JNIEXPORT void JNICALL
+Java_com_studio_auditionglass_NativeAudioEngine_loadVocalPcm(JNIEnv* env, jobject, jfloatArray pcm, jint sampleRate) {
+    if (!gEngine) gEngine = new NativeStudioEngine();
+    jsize len = env->GetArrayLength(pcm);
+    jfloat* elems = env->GetFloatArrayElements(pcm, nullptr);
+    gEngine->setVocalBuffer(elems, static_cast<size_t>(len), sampleRate);
+    env->ReleaseFloatArrayElements(pcm, elems, JNI_ABORT);
+}
+
+JNIEXPORT void JNICALL
+Java_com_studio_auditionglass_NativeAudioEngine_loadBgmPcm(JNIEnv* env, jobject, jfloatArray pcm) {
+    if (!gEngine) return;
+    jsize len = env->GetArrayLength(pcm);
+    jfloat* elems = env->GetFloatArrayElements(pcm, nullptr);
+    gEngine->setBgmBuffer(elems, static_cast<size_t>(len));
+    env->ReleaseFloatArrayElements(pcm, elems, JNI_ABORT);
+}
+
+JNIEXPORT void JNICALL
+Java_com_studio_auditionglass_NativeAudioEngine_clearBgm(JNIEnv*, jobject) {
+    if (gEngine) gEngine->clearBgm();
+}
+
+JNIEXPORT jboolean JNICALL
+Java_com_studio_auditionglass_NativeAudioEngine_play(JNIEnv*, jobject) {
+    return gEngine ? gEngine->startPlayback() : JNI_FALSE;
+}
+
+JNIEXPORT void JNICALL
+Java_com_studio_auditionglass_NativeAudioEngine_stop(JNIEnv*, jobject) {
+    if (gEngine) gEngine->stopPlayback();
+}
+
+JNIEXPORT void JNICALL
+Java_com_studio_auditionglass_NativeAudioEngine_seek(JNIEnv*, jobject, jint sampleIdx) {
+    if (gEngine) gEngine->seekTo(static_cast<size_t>(std::max(0, sampleIdx)));
+}
+
+JNIEXPORT jfloat JNICALL
+Java_com_studio_auditionglass_NativeAudioEngine_getProgress(JNIEnv*, jobject) {
+    return gEngine ? gEngine->getProgress() : 0.0f;
+}
+
+JNIEXPORT jboolean JNICALL
+Java_com_studio_auditionglass_NativeAudioEngine_isPlaying(JNIEnv*, jobject) {
+    return (gEngine && gEngine->getIsPlaying()) ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jfloatArray JNICALL
+Java_com_studio_auditionglass_NativeAudioEngine_getLiveMeters(JNIEnv* env, jobject) {
+    jfloatArray arr = env->NewFloatArray(3);
+    float vals[3] = {0.0f, 0.0f, 0.0f};
+    if (gEngine) {
+        vals[0] = gEngine->meters.inputPeak.load(std::memory_order_relaxed);
+        vals[1] = gEngine->meters.outputPeak.load(std::memory_order_relaxed);
+        vals[2] = gEngine->meters.gainReductionDb.load(std::memory_order_relaxed);
+    }
+    env->SetFloatArrayRegion(arr, 0, 3, vals);
+    return arr;
+}
+
+JNIEXPORT void JNICALL
+Java_com_studio_auditionglass_NativeAudioEngine_updateAllParams(
+    JNIEnv* env, jobject,
+    jboolean noiseEn, jfloat hpfHz, jfloat noiseThresh, jfloat noiseAmt,
+    jboolean eqEn, jfloatArray eqGains,
+    jboolean deEssEn, jfloat deEssAmt,
+    jboolean compEn, jfloat compThresh, jfloat compRatio, jfloat compMakeup,
+    jboolean exciterEn, jfloat airAmt, jfloat warmthAmt,
+    jboolean reverbEn, jfloat reverbMix, jfloat reverbDecay, jfloat delayMix,
+    jboolean limiterEn, jfloat masterGainDb,
+    jfloat vocalVol, jfloat bgmVol, jboolean autoDuck, jfloat duckAmt,
+    jboolean masterBypass
+) {
+    if (!gEngine) return;
+    StudioDspParams p;
+    p.noiseGateEnabled = noiseEn;
+    p.hpfFreqHz = hpfHz;
+    p.noiseThresholdDb = noiseThresh;
+    p.noiseReductionAmt = noiseAmt;
+
+    p.eqEnabled = eqEn;
+    if (eqGains != nullptr && env->GetArrayLength(eqGains) >= 8) {
+        jfloat* g = env->GetFloatArrayElements(eqGains, nullptr);
+        for (int i = 0; i < 8; ++i) p.eqGainDb[i] = g[i];
+        env->ReleaseFloatArrayElements(eqGains, g, JNI_ABORT);
+    }
+
+    p.deEsserEnabled = deEssEn;
+    p.deEsserAmount = deEssAmt;
+
+    p.compEnabled = compEn;
+    p.compThresholdDb = compThresh;
+    p.compRatio = compRatio;
+    p.compMakeupDb = compMakeup;
+
+    p.exciterEnabled = exciterEn;
+    p.airAmount = airAmt;
+    p.tubeWarmth = warmthAmt;
+
+    p.reverbEnabled = reverbEn;
+    p.reverbMix = reverbMix;
+    p.reverbDecay = reverbDecay;
+    p.delayMix = delayMix;
+
+    p.limiterEnabled = limiterEn;
+    p.masterGainDb = masterGainDb;
+
+    p.vocalVolume = vocalVol;
+    p.bgmVolume = bgmVol;
+    p.autoDuckEnabled = autoDuck;
+    p.duckAmount = duckAmt;
+    p.masterBypass = masterBypass;
+
+    gEngine->updateParams(p);
+}
+
+JNIEXPORT jfloatArray JNICALL
+Java_com_studio_auditionglass_NativeAudioEngine_renderOfflineAudio(JNIEnv* env, jobject) {
+    if (!gEngine) return env->NewFloatArray(0);
+    std::vector<float> out = gEngine->renderOffline();
+    jfloatArray res = env->NewFloatArray(static_cast<jsize>(out.size()));
+    if (!out.empty()) {
+        env->SetFloatArrayRegion(res, 0, static_cast<jsize>(out.size()), out.data());
+    }
+    return res;
+}
+
+} // extern "C"
