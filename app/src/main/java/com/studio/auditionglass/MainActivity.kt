@@ -56,8 +56,12 @@ fun AuditionGlassStudioApp() {
     val scope = rememberCoroutineScope()
     val ioManager = remember { StudioIoManager(context) }
 
-    var dspState by remember { mutableStateOf(StudioPresets.all.first().state) }
-    var activePresetName by remember { mutableStateOf(StudioPresets.all.first().name) }
+    // Clean Start: No preset pre-selected, Empty Audition Rack
+    var dspState by remember { mutableStateOf(DspState()) }
+    var activePresetName by remember { mutableStateOf<String?>(null) }
+    val rackSlots = remember { mutableStateListOf<EffectType>() }
+    var selectedSlot by remember { mutableStateOf<EffectType?>(null) }
+
     var vocalPcm by remember { mutableStateOf(FloatArray(0)) }
     var vocalSampleRate by remember { mutableIntStateOf(StudioIoManager.STUDIO_SAMPLE_RATE) }
     var hasBgm by remember { mutableStateOf(false) }
@@ -68,6 +72,7 @@ fun AuditionGlassStudioApp() {
 
     var isRecording by remember { mutableStateOf(false) }
     var isPlaying by remember { mutableStateOf(false) }
+    var isLooping by remember { mutableStateOf(true) }
     var isExporting by remember { mutableStateOf(false) }
     var recordingLevel by remember { mutableFloatStateOf(0f) }
     var playbackProgress by remember { mutableFloatStateOf(0f) }
@@ -75,7 +80,7 @@ fun AuditionGlassStudioApp() {
     var outputPeak by remember { mutableFloatStateOf(0f) }
     var gainReduction by remember { mutableFloatStateOf(0f) }
 
-    var activeTab by remember { mutableIntStateOf(0) } // 0=Rack, 1=EQ, 2=Mixer
+    var activeTab by remember { mutableIntStateOf(0) } // 0=Effects Rack, 1=BGM Mixer
 
     fun pushUndo() {
         if (vocalPcm.isNotEmpty()) {
@@ -96,6 +101,7 @@ fun AuditionGlassStudioApp() {
 
     LaunchedEffect(Unit) {
         NativeAudioEngine.applyState(dspState)
+        NativeAudioEngine.setLooping(isLooping)
     }
 
     LaunchedEffect(isPlaying) {
@@ -200,7 +206,7 @@ fun AuditionGlassStudioApp() {
                         letterSpacing = 1.2.sp
                     )
                     Text(
-                        "64-Bit Waves DSP Studio",
+                        "Pro Rack • High-Range DSP",
                         color = GlassPalette.CyanGlow,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Medium
@@ -217,7 +223,7 @@ fun AuditionGlassStudioApp() {
                             .padding(horizontal = 10.dp, vertical = 6.dp)
                     ) {
                         Text(
-                            text = if (dspState.masterBypass) "RAW (BYPASS)" else "FX ON",
+                            text = if (dspState.masterBypass) "RAW" else "FX ON",
                             color = GlassPalette.TextPrimary,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold
@@ -247,7 +253,7 @@ fun AuditionGlassStudioApp() {
                             .padding(horizontal = 10.dp, vertical = 6.dp)
                     ) {
                         Text(
-                            text = if (isExporting) "SAVING..." else "EXPORT WAV",
+                            text = if (isExporting) "SAVING..." else "EXPORT",
                             color = GlassPalette.EmeraldMeter,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold
@@ -281,19 +287,19 @@ fun AuditionGlassStudioApp() {
                 onTrim = {
                     if (vocalPcm.isEmpty()) return@AuditionWaveformPanel
                     if (selStart <= 0.01f && selEnd >= 0.99f) {
-                        Toast.makeText(context, "Drag purple handles first to select a part", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(context, "Drag purple handles first", Toast.LENGTH_SHORT).show()
                     } else {
                         pushUndo()
                         val trimmed = ioManager.trimSelection(vocalPcm, selStart, selEnd)
                         selStart = 0f; selEnd = 1f
                         reloadVocal(trimmed)
-                        Toast.makeText(context, "Trimmed to Selection", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(context, "Trimmed", Toast.LENGTH_SHORT).show()
                     }
                 },
                 onCut = {
                     if (vocalPcm.isEmpty()) return@AuditionWaveformPanel
                     if (selStart <= 0.01f && selEnd >= 0.99f) {
-                        Toast.makeText(context, "Drag purple handles first to select a part to cut", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(context, "Drag purple handles first", Toast.LENGTH_SHORT).show()
                     } else {
                         pushUndo()
                         val cut = ioManager.cutSelection(vocalPcm, selStart, selEnd)
@@ -306,19 +312,19 @@ fun AuditionGlassStudioApp() {
                     if (vocalPcm.isEmpty()) return@AuditionWaveformPanel
                     pushUndo()
                     reloadVocal(ioManager.silenceSelection(vocalPcm, selStart, selEnd))
-                    Toast.makeText(context, "Selection Silenced", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, "Silenced", Toast.LENGTH_SHORT).show()
                 },
                 onFade = {
                     if (vocalPcm.isEmpty()) return@AuditionWaveformPanel
                     pushUndo()
                     reloadVocal(ioManager.applyFadeInOut(vocalPcm, vocalSampleRate / 2))
-                    Toast.makeText(context, "Fade In/Out Applied", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, "Fade Applied", Toast.LENGTH_SHORT).show()
                 },
                 onNormalize = {
                     if (vocalPcm.isEmpty()) return@AuditionWaveformPanel
                     pushUndo()
                     reloadVocal(ioManager.normalizeAudio(vocalPcm))
-                    Toast.makeText(context, "Normalized to Studio Peak", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, "Normalized", Toast.LENGTH_SHORT).show()
                 },
                 onUndo = {
                     if (undoStack.isNotEmpty()) {
@@ -330,7 +336,7 @@ fun AuditionGlassStudioApp() {
                 }
             )
 
-            // Transport Bar: Record | Play/Stop | Import Audio
+            // Transport Bar: Import | Record | Play/Stop | Loop
             LiquidGlassCard(contentPadding = 10.dp) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -341,10 +347,11 @@ fun AuditionGlassStudioApp() {
                         Icon(Icons.Default.FolderOpen, contentDescription = "Import", tint = GlassPalette.CyanGlow)
                     }
 
+                    // Record Button
                     Box(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
-                            .size(54.dp)
+                            .size(52.dp)
                             .clip(CircleShape)
                             .background(if (isRecording) GlassPalette.CrimsonPeak else GlassPalette.CrimsonPeak.copy(0.25f))
                             .border(2.dp, GlassPalette.CrimsonPeak, CircleShape)
@@ -377,14 +384,15 @@ fun AuditionGlassStudioApp() {
                             imageVector = if (isRecording) Icons.Default.Stop else Icons.Default.Mic,
                             contentDescription = "Record",
                             tint = Color.White,
-                            modifier = Modifier.size(26.dp)
+                            modifier = Modifier.size(24.dp)
                         )
                     }
 
+                    // Play / Stop Button
                     Box(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
-                            .size(54.dp)
+                            .size(52.dp)
                             .clip(CircleShape)
                             .background(GlassPalette.CyanGlow.copy(0.22f))
                             .border(2.dp, GlassPalette.CyanGlow, CircleShape)
@@ -405,20 +413,44 @@ fun AuditionGlassStudioApp() {
                             imageVector = if (isPlaying) Icons.Default.Stop else Icons.Default.PlayArrow,
                             contentDescription = "Play",
                             tint = GlassPalette.CyanGlow,
-                            modifier = Modifier.size(30.dp)
+                            modifier = Modifier.size(28.dp)
+                        )
+                    }
+
+                    // Loop Playback Toggle Button
+                    IconButton(onClick = {
+                        isLooping = !isLooping
+                        NativeAudioEngine.setLooping(isLooping)
+                        Toast.makeText(context, if (isLooping) "Loop ON" else "Loop OFF", Toast.LENGTH_SHORT).show()
+                    }) {
+                        Icon(
+                            imageVector = Icons.Default.Repeat,
+                            contentDescription = "Loop",
+                            tint = if (isLooping) GlassPalette.AmberWarm else Color.Gray
                         )
                     }
                 }
             }
 
-            // One-Tap Waves Presets
-            PresetsCarousel(selectedName = activePresetName) { preset ->
-                activePresetName = preset.name
-                updateDsp(preset.state.copy(vocalVolume = dspState.vocalVolume, bgmVolume = dspState.bgmVolume))
-                Toast.makeText(context, "Preset: ${preset.name}", Toast.LENGTH_SHORT).show()
-            }
+            // Optional Presets (Clean by Default)
+            PresetsCarousel(
+                selectedName = activePresetName,
+                onSelect = { preset ->
+                    activePresetName = preset.name
+                    rackSlots.clear()
+                    rackSlots.addAll(preset.activeSlots)
+                    selectedSlot = preset.activeSlots.firstOrNull()
+                    updateDsp(preset.state.copy(vocalVolume = dspState.vocalVolume, bgmVolume = dspState.bgmVolume))
+                },
+                onResetClean = {
+                    activePresetName = null
+                    rackSlots.clear()
+                    selectedSlot = null
+                    updateDsp(DspState(vocalVolume = dspState.vocalVolume, bgmVolume = dspState.bgmVolume))
+                }
+            )
 
-            // Navigation Tabs
+            // Clean 2-Tab Navigation: Effects Rack | BGM Mixer
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -427,7 +459,7 @@ fun AuditionGlassStudioApp() {
                     .padding(4.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                val tabs = listOf("Waves Rack", "8-Band EQ", "BGM Mixer")
+                val tabs = listOf("Effects Rack", "BGM Mixer")
                 tabs.forEachIndexed { idx, title ->
                     Box(
                         contentAlignment = Alignment.Center,
@@ -450,9 +482,30 @@ fun AuditionGlassStudioApp() {
 
             // Active Studio Panel
             when (activeTab) {
-                0 -> WavesPluginRackPanel(dspState) { updateDsp(it) }
-                1 -> ParametricEqPanel(dspState) { updateDsp(it) }
-                2 -> MultiTrackMixerPanel(
+                0 -> AdobeAuditionEffectsRack(
+                    rackSlots = rackSlots,
+                    selectedSlot = selectedSlot,
+                    state = dspState,
+                    onAddSlot = { effect ->
+                        if (!rackSlots.contains(effect)) {
+                            rackSlots.add(effect)
+                            selectedSlot = effect
+                            activePresetName = "Custom"
+                            updateDsp(toggleEffect(effect, dspState, true))
+                        }
+                    },
+                    onRemoveSlot = { effect ->
+                        rackSlots.remove(effect)
+                        if (selectedSlot == effect) selectedSlot = rackSlots.firstOrNull()
+                        updateDsp(toggleEffect(effect, dspState, false))
+                    },
+                    onSelectSlot = { selectedSlot = it },
+                    onUpdate = {
+                        activePresetName = "Custom"
+                        updateDsp(it)
+                    }
+                )
+                1 -> MultiTrackMixerPanel(
                     state = dspState,
                     hasBgm = hasBgm,
                     onImportBgm = { bgmImportLauncher.launch("audio/*") },
