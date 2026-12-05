@@ -12,9 +12,9 @@
 struct StudioDspParams {
     // 1. Clarity Multi-Band Spectral Denoiser & Rumble Filter
     bool noiseGateEnabled = true;
-    float hpfFreqHz = 75.0f;
-    float noiseThresholdDb = -46.0f;
-    float noiseReductionAmt = 0.85f;
+    float hpfFreqHz = 80.0f;
+    float noiseThresholdDb = -40.0f;
+    float noiseReductionAmt = 0.80f;
 
     // 2. 8-Band Interactive Parametric EQ
     bool eqEnabled = true;
@@ -23,25 +23,25 @@ struct StudioDspParams {
     // 3. Split-Band De-Esser
     bool deEsserEnabled = true;
     float deEsserFreqHz = 6500.0f;
-    float deEsserAmount = 0.40f;
+    float deEsserAmount = 0.45f;
 
     // 4. CLA-76 / RVox Dual Compressor
     bool compEnabled = true;
     float compThresholdDb = -18.0f;
-    float compRatio = 4.0f;
-    float compAttackMs = 8.0f;
-    float compReleaseMs = 110.0f;
-    float compMakeupDb = 3.5f;
+    float compRatio = 4.5f;
+    float compAttackMs = 6.0f;
+    float compReleaseMs = 100.0f;
+    float compMakeupDb = 4.0f;
 
     // 5. Aphex Fresh Air & Analog Tube Warmth
     bool exciterEnabled = true;
-    float airAmount = 0.35f;
-    float tubeWarmth = 0.25f;
+    float airAmount = 0.40f;
+    float tubeWarmth = 0.30f;
 
     // 6. H-Reverb & Stereo Delay
     bool reverbEnabled = true;
-    float reverbMix = 0.08f;
-    float reverbDecay = 0.45f;
+    float reverbMix = 0.12f;
+    float reverbDecay = 0.50f;
     float delayMix = 0.0f;
     float delayTimeMs = 240.0f;
 
@@ -52,9 +52,9 @@ struct StudioDspParams {
 
     // 8. Multi-Track BGM & Auto-Ducking
     float vocalVolume = 1.0f;
-    float bgmVolume = 0.30f;
+    float bgmVolume = 0.35f;
     bool autoDuckEnabled = true;
-    float duckAmount = 0.60f;
+    float duckAmount = 0.65f;
 
     bool masterBypass = false;
 };
@@ -63,6 +63,12 @@ struct LiveMeters {
     std::atomic<float> inputPeak{0.0f};
     std::atomic<float> outputPeak{0.0f};
     std::atomic<float> gainReductionDb{0.0f};
+
+    void reset() {
+        inputPeak.store(0.0f, std::memory_order_relaxed);
+        outputPeak.store(0.0f, std::memory_order_relaxed);
+        gainReductionDb.store(0.0f, std::memory_order_relaxed);
+    }
 };
 
 class Biquad64 {
@@ -127,15 +133,15 @@ private:
     double z1 = 0.0, z2 = 0.0;
 };
 
-// 4-Band Real-Time Spectral Noise Suppressor (Removes Fan/AC/Hiss even during speech)
+// 4-Band Real-Time Spectral Noise Suppressor
 class MultiBandSpectralDenoiser {
 public:
     void prepare(double sr) {
-        const double freqs[4] = {140.0, 480.0, 1800.0, 6200.0};
-        const double qs[4]    = {0.9,   0.9,   0.9,    0.8};
+        const double freqs[4] = {150.0, 500.0, 2000.0, 6800.0};
+        const double qs[4]    = {0.85,  0.85,  0.85,   0.75};
         for (int i = 0; i < 4; ++i) {
             bands[i].setBandPass(sr, freqs[i], qs[i]);
-            noiseFloor[i] = 0.002;
+            noiseFloor[i] = 0.003;
             bandEnv[i] = 0.0;
             bandGain[i] = 1.0;
         }
@@ -144,7 +150,7 @@ public:
     void reset() {
         for (int i = 0; i < 4; ++i) {
             bands[i].reset();
-            noiseFloor[i] = 0.002;
+            noiseFloor[i] = 0.003;
             bandEnv[i] = 0.0;
             bandGain[i] = 1.0;
         }
@@ -156,27 +162,25 @@ public:
         for (int i = 0; i < 4; ++i) {
             double b = bands[i].process(x);
             double absB = std::abs(b) + 1e-12;
-            bandEnv[i] = (absB > bandEnv[i]) ? (bandEnv[i] * 0.94 + absB * 0.06)
-                                             : (bandEnv[i] * 0.9985 + absB * 0.0015);
-            // Adaptive noise floor tracking per frequency band
+            bandEnv[i] = (absB > bandEnv[i]) ? (bandEnv[i] * 0.92 + absB * 0.08)
+                                             : (bandEnv[i] * 0.998 + absB * 0.002);
             if (bandEnv[i] < noiseFloor[i]) {
                 noiseFloor[i] = noiseFloor[i] * 0.995 + bandEnv[i] * 0.005;
-            } else if (bandEnv[i] < threshLin * 1.8) {
-                noiseFloor[i] = noiseFloor[i] * 0.9999 + bandEnv[i] * 0.0001;
+            } else if (bandEnv[i] < threshLin * 2.0) {
+                noiseFloor[i] = noiseFloor[i] * 0.9998 + bandEnv[i] * 0.0002;
             }
-            double floorRef = std::max(noiseFloor[i] * 1.6, threshLin);
+            double floorRef = std::max(noiseFloor[i] * 1.8, threshLin);
             double snr = bandEnv[i] / (floorRef + 1e-9);
-            double targetG = (snr < 1.0) ? std::max(0.08, 1.0 - (1.0 - snr) * amount) : 1.0;
-            bandGain[i] = bandGain[i] * 0.99 + targetG * 0.01;
-            // Subtract only the noisy portion of this band
-            out -= b * (1.0 - bandGain[i]) * 0.75;
+            double targetG = (snr < 1.0) ? std::max(0.04, 1.0 - (1.0 - snr) * amount) : 1.0;
+            bandGain[i] = bandGain[i] * 0.985 + targetG * 0.015;
+            out -= b * (1.0 - bandGain[i]) * 0.85;
         }
         return out;
     }
 
 private:
     Biquad64 bands[4];
-    double noiseFloor[4] = {0.002, 0.002, 0.002, 0.002};
+    double noiseFloor[4] = {0.003, 0.003, 0.003, 0.003};
     double bandEnv[4] = {0.0};
     double bandGain[4] = {1.0, 1.0, 1.0, 1.0};
 };
@@ -185,11 +189,11 @@ class StudioReverb {
 public:
     void prepare(double sr) {
         const int combDelays[4] = {
-            static_cast<int>(sr * 0.0297), static_cast<int>(sr * 0.0371),
-            static_cast<int>(sr * 0.0411), static_cast<int>(sr * 0.0437)
+            static_cast<int>(sr * 0.0317), static_cast<int>(sr * 0.0391),
+            static_cast<int>(sr * 0.0443), static_cast<int>(sr * 0.0499)
         };
         const int allpassDelays[2] = {
-            static_cast<int>(sr * 0.0050), static_cast<int>(sr * 0.0017)
+            static_cast<int>(sr * 0.0061), static_cast<int>(sr * 0.0023)
         };
         for (int i = 0; i < 4; ++i) {
             combBuf[i].assign(std::max(64, combDelays[i]), 0.0);
@@ -208,16 +212,16 @@ public:
     }
 
     inline double process(double input, double decay) {
-        double feedback = 0.65 + std::clamp(decay, 0.0, 1.0) * 0.25;
+        double feedback = 0.62 + std::clamp(decay, 0.0, 1.0) * 0.30;
         double sum = 0.0;
         for (int i = 0; i < 4; ++i) {
             double delayed = combBuf[i][combIdx[i]];
-            combLp[i] = delayed * 0.72 + combLp[i] * 0.28;
+            combLp[i] = delayed * 0.70 + combLp[i] * 0.30;
             combBuf[i][combIdx[i]] = input + combLp[i] * feedback;
             combIdx[i] = (combIdx[i] + 1) % combBuf[i].size();
             sum += delayed;
         }
-        double out = sum * 0.25;
+        double out = sum * 0.30;
         for (int i = 0; i < 2; ++i) {
             double bufOut = apBuf[i][apIdx[i]];
             double apIn = out + bufOut * 0.5;
@@ -242,9 +246,10 @@ public:
         sampleRate = sr;
         denoiser.prepare(sr);
         reverb.prepare(sr);
-        delayBuffer.assign(static_cast<size_t>(sr * 0.8), 0.0);
+        delayBuffer.assign(static_cast<size_t>(sr * 1.0), 0.0);
         delayWriteIdx = 0;
-        airFilter.setHighPass(sr, 9500.0, 0.75);
+        airFilter.setHighPass(sr, 7000.0, 0.707);
+        warmthLowBand.setPeaking(sr, 180.0, 0.9, 3.5);
         resetState();
     }
 
@@ -255,6 +260,7 @@ public:
         sibilanceBand.reset();
         airFilter.reset();
         airShelf.reset();
+        warmthLowBand.reset();
         reverb.reset();
         std::fill(delayBuffer.begin(), delayBuffer.end(), 0.0);
         gateEnv = 0.0; gateGainSmooth = 1.0;
@@ -269,8 +275,10 @@ public:
         for (int i = 0; i < 7; ++i) eqBands[i].setPeaking(sampleRate, freqs[i], qs[i], p.eqGainDb[i]);
         eqBands[7].setHighShelf(sampleRate, freqs[7], p.eqGainDb[7]);
 
-        sibilanceBand.setBandPass(sampleRate, p.deEsserFreqHz, 2.8);
-        airShelf.setHighShelf(sampleRate, 11000.0, p.airAmount * 7.5);
+        sibilanceBand.setBandPass(sampleRate, p.deEsserFreqHz, 2.4);
+        airShelf.setHighShelf(sampleRate, 8000.0, p.airAmount * 11.0);
+        warmthLowBand.setPeaking(sampleRate, 170.0, 0.9, p.tubeWarmth * 5.0);
+
         compAttackCoeff  = std::exp(-1.0 / (std::max(1.0f, p.compAttackMs) * 0.001 * sampleRate));
         compReleaseCoeff = std::exp(-1.0 / (std::max(10.0f, p.compReleaseMs) * 0.001 * sampleRate));
     }
@@ -281,21 +289,28 @@ public:
             float curIn = meters->inputPeak.load(std::memory_order_relaxed);
             meters->inputPeak.store(std::max(static_cast<float>(std::abs(x)), curIn * 0.9992f), std::memory_order_relaxed);
         }
-        if (params.masterBypass) return inSample * params.vocalVolume;
+        if (params.masterBypass) {
+            if (meters) {
+                meters->gainReductionDb.store(0.0f, std::memory_order_relaxed);
+                float curOut = meters->outputPeak.load(std::memory_order_relaxed);
+                meters->outputPeak.store(std::max(static_cast<float>(std::abs(x * params.vocalVolume)), curOut * 0.9992f), std::memory_order_relaxed);
+            }
+            return inSample * params.vocalVolume;
+        }
 
         // 1. Sub-Rumble HPF + Multi-Band Spectral Denoiser + Smooth Gate
         x = hpf.process(x);
         if (params.noiseGateEnabled) {
             x = denoiser.process(x, params.noiseThresholdDb, params.noiseReductionAmt);
             double absX = std::abs(x) + 1e-12;
-            gateEnv = (absX > gateEnv) ? (gateEnv * 0.96 + absX * 0.04) : (gateEnv * 0.9994 + absX * 0.0006);
+            gateEnv = (absX > gateEnv) ? (gateEnv * 0.95 + absX * 0.05) : (gateEnv * 0.9992 + absX * 0.0008);
             double envDb = 20.0 * std::log10(gateEnv);
             double targetGain = 1.0;
             if (envDb < params.noiseThresholdDb) {
                 double diff = params.noiseThresholdDb - envDb;
-                targetGain = std::max(0.02, 1.0 - std::min(1.0, diff / 18.0) * params.noiseReductionAmt);
+                targetGain = std::max(0.005, 1.0 - std::min(1.0, diff / 14.0) * params.noiseReductionAmt);
             }
-            gateGainSmooth = gateGainSmooth * 0.995 + targetGain * 0.005;
+            gateGainSmooth = gateGainSmooth * 0.992 + targetGain * 0.008;
             x *= gateGainSmooth;
         }
 
@@ -304,13 +319,14 @@ public:
             for (int i = 0; i < 8; ++i) x = eqBands[i].process(x);
         }
 
-        // 3. Split-Band De-Esser
+        // 3. Split-Band De-Esser (Sibilance Control)
         if (params.deEsserEnabled && params.deEsserAmount > 0.01f) {
             double sib = sibilanceBand.process(x);
             double absSib = std::abs(sib);
-            deEssEnv = (absSib > deEssEnv) ? (deEssEnv * 0.92 + absSib * 0.08) : (deEssEnv * 0.997 + absSib * 0.003);
-            if (deEssEnv > 0.035) {
-                x -= sib * std::min(0.85, (deEssEnv - 0.035) * 8.0 * params.deEsserAmount);
+            deEssEnv = (absSib > deEssEnv) ? (deEssEnv * 0.90 + absSib * 0.10) : (deEssEnv * 0.996 + absSib * 0.004);
+            if (deEssEnv > 0.015) {
+                double reduction = std::min(0.92, (deEssEnv - 0.015) * 14.0 * params.deEsserAmount);
+                x -= sib * reduction;
             }
         }
 
@@ -324,18 +340,20 @@ public:
                 : (compReleaseCoeff * compEnvDb + (1.0 - compReleaseCoeff) * targetGrDb);
             x *= std::pow(10.0, (compEnvDb + params.compMakeupDb) / 20.0);
             if (meters) meters->gainReductionDb.store(static_cast<float>(compEnvDb), std::memory_order_relaxed);
+        } else if (meters) {
+            meters->gainReductionDb.store(0.0f, std::memory_order_relaxed);
         }
 
-        // 5. Aphex Fresh Air & Tube Warmth
+        // 5. Aphex Fresh Air & Analog Tube Warmth
         if (params.exciterEnabled) {
             if (params.tubeWarmth > 0.01f) {
-                double drive = 1.0 + params.tubeWarmth * 2.2;
-                double warm = std::tanh(x * drive) / drive;
-                x = x * (1.0 - params.tubeWarmth * 0.45) + warm * (params.tubeWarmth * 0.45);
+                double drive = 1.0 + params.tubeWarmth * 3.2;
+                double warm = std::tanh(x * drive) / std::tanh(drive);
+                x = warmthLowBand.process(x * (1.0 - params.tubeWarmth * 0.55) + warm * (params.tubeWarmth * 0.55));
             }
             if (params.airAmount > 0.01f) {
                 double highs = airFilter.process(x);
-                x += std::tanh(highs * (1.0 + params.airAmount * 3.5)) * (params.airAmount * 0.35);
+                x += std::tanh(highs * (1.0 + params.airAmount * 4.5)) * (params.airAmount * 0.45);
                 x = airShelf.process(x);
             }
         }
@@ -346,13 +364,13 @@ public:
                 size_t dSamp = std::clamp(static_cast<size_t>(params.delayTimeMs * 0.001 * sampleRate), static_cast<size_t>(64), delayBuffer.size() - 1);
                 size_t rIdx = (delayWriteIdx + delayBuffer.size() - dSamp) % delayBuffer.size();
                 double delayed = delayBuffer[rIdx];
-                delayBuffer[delayWriteIdx] = x + delayed * 0.32;
+                delayBuffer[delayWriteIdx] = x + delayed * 0.36;
                 delayWriteIdx = (delayWriteIdx + 1) % delayBuffer.size();
-                x += delayed * params.delayMix;
+                x += delayed * (params.delayMix * 1.15);
             }
             if (params.reverbMix > 0.005f) {
                 double wet = reverb.process(x, params.reverbDecay);
-                x = x * (1.0 - params.reverbMix * 0.45) + wet * params.reverbMix;
+                x = x * (1.0 - params.reverbMix * 0.35) + wet * (params.reverbMix * 1.35);
             }
         }
 
@@ -362,7 +380,7 @@ public:
             double ceiling = std::pow(10.0, params.limiterCeilingDb / 20.0);
             double absX = std::abs(x);
             double desiredGain = (absX > ceiling) ? (ceiling / absX) : 1.0;
-            limiterEnv = (desiredGain < limiterEnv) ? desiredGain : (limiterEnv * 0.9992 + desiredGain * 0.0008);
+            limiterEnv = (desiredGain < limiterEnv) ? desiredGain : (limiterEnv * 0.999 + desiredGain * 0.001);
             x *= limiterEnv;
             if (std::abs(x) > ceiling) x = std::tanh(x / ceiling) * ceiling;
         }
@@ -376,10 +394,10 @@ public:
 
     inline float mixWithBgm(float processedVocal, float bgmSample) {
         double absVoc = std::abs(processedVocal);
-        duckEnv = (absVoc > duckEnv) ? (duckEnv * 0.97 + absVoc * 0.03) : (duckEnv * 0.9996 + absVoc * 0.0004);
+        duckEnv = (absVoc > duckEnv) ? (duckEnv * 0.96 + absVoc * 0.04) : (duckEnv * 0.9995 + absVoc * 0.0005);
         double duckGain = 1.0;
-        if (params.autoDuckEnabled && duckEnv > 0.02) {
-            duckGain = std::max(0.15, 1.0 - std::min(1.0, (duckEnv - 0.02) * 12.0) * params.duckAmount);
+        if (params.autoDuckEnabled && duckEnv > 0.015) {
+            duckGain = std::max(0.10, 1.0 - std::min(1.0, (duckEnv - 0.015) * 14.0) * params.duckAmount);
         }
         return static_cast<float>(std::clamp(static_cast<double>(processedVocal) + static_cast<double>(bgmSample) * params.bgmVolume * duckGain, -0.98, 0.98));
     }
@@ -390,7 +408,7 @@ private:
     Biquad64 hpf;
     MultiBandSpectralDenoiser denoiser;
     std::array<Biquad64, 8> eqBands;
-    Biquad64 sibilanceBand, airFilter, airShelf;
+    Biquad64 sibilanceBand, airFilter, airShelf, warmthLowBand;
     StudioReverb reverb;
     std::vector<double> delayBuffer;
     size_t delayWriteIdx = 0;
