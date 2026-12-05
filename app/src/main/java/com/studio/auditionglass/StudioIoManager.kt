@@ -18,7 +18,6 @@ import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
-import java.io.OutputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.abs
@@ -36,7 +35,23 @@ class StudioIoManager(private val context: Context) {
         const val STUDIO_SAMPLE_RATE = 48000
     }
 
-    // 1. Live 48kHz Studio Mic Recorder
+    // High-Precision Linear Resampler (Converts ANY 44.1k/22k/96k audio to exact 48kHz)
+    fun resampleTo48k(input: FloatArray, srcRate: Int): FloatArray {
+        if (input.isEmpty() || srcRate == STUDIO_SAMPLE_RATE || srcRate <= 0) return input
+        val ratio = srcRate.toDouble() / STUDIO_SAMPLE_RATE.toDouble()
+        val outLength = (input.size / ratio).toInt().coerceAtLeast(1)
+        val output = FloatArray(outLength)
+        for (i in 0 until outLength) {
+            val srcPos = i * ratio
+            val idx = srcPos.toInt()
+            val frac = (srcPos - idx).toFloat()
+            val s0 = input[idx.coerceIn(0, input.lastIndex)]
+            val s1 = input[(idx + 1).coerceIn(0, input.lastIndex)]
+            output[i] = s0 + (s1 - s0) * frac
+        }
+        return output
+    }
+
     @SuppressLint("MissingPermission")
     fun startRecording(onLevelUpdate: (Float) -> Unit) {
         if (isRecording) return
@@ -97,13 +112,10 @@ class StudioIoManager(private val context: Context) {
             audioRecord?.release()
         } catch (_: Exception) {}
         audioRecord = null
-
-        return synchronized(recordedSamples) {
-            recordedSamples.toFloatArray()
-        }
+        return synchronized(recordedSamples) { recordedSamples.toFloatArray() }
     }
 
-    // 2. Universal Hardware Audio Importer (WAV, MP3, M4A, AAC, FLAC -> 48kHz Float PCM)
+    // Universal Importer with Automatic 48kHz Resampling
     suspend fun importAudioUri(uri: Uri): Pair<FloatArray, Int> = withContext(Dispatchers.IO) {
         val extractor = MediaExtractor()
         extractor.setDataSource(context, uri, null)
@@ -163,9 +175,7 @@ class StudioIoManager(private val context: Context) {
                     pcmOut.write(chunk)
                 }
                 codec.releaseOutputBuffer(outIdx, false)
-                if ((bufferInfo.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) {
-                    outputDone = true
-                }
+                if ((bufferInfo.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) outputDone = true
             }
         }
 
@@ -178,30 +188,25 @@ class StudioIoManager(private val context: Context) {
         val shorts = ShortArray(shortCount)
         ByteBuffer.wrap(rawBytes).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer().get(shorts)
 
-        // Downmix to Mono Float
         val frameCount = shortCount / max(1, channels)
         val mono = FloatArray(frameCount)
         for (i in 0 until frameCount) {
             var sum = 0f
-            for (c in 0 until channels) {
-                sum += shorts[i * channels + c] / 32768f
-            }
+            for (c in 0 until channels) sum += shorts[i * channels + c] / 32768f
             mono[i] = sum / channels
         }
-        Pair(mono, srcSampleRate)
+        val resampled = resampleTo48k(mono, srcSampleRate)
+        Pair(resampled, STUDIO_SAMPLE_RATE)
     }
 
-    // 3. Studio High-Quality 16-bit WAV Exporter (Saves to Music/AuditionGlassStudio)
     suspend fun exportToWav(samples: FloatArray, sampleRate: Int, fileName: String): String =
         withContext(Dispatchers.IO) {
             val safeName = if (fileName.endsWith(".wav", true)) fileName else "$fileName.wav"
             val pcmBytes = ByteArray(samples.size * 2)
             val bb = ByteBuffer.wrap(pcmBytes).order(ByteOrder.LITTLE_ENDIAN)
             for (s in samples) {
-                val clamped = s.coerceIn(-1f, 1f)
-                bb.putShort((clamped * 32767f).toInt().toShort())
+                bb.putShort((s.coerceIn(-1f, 1f) * 32767f).toInt().toShort())
             }
-
             val header = buildWavHeader(pcmBytes.size, sampleRate, 1, 16)
 
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -218,10 +223,7 @@ class StudioIoManager(private val context: Context) {
                 }
                 "Music/AuditionGlassStudio/$safeName"
             } else {
-                val dir = File(
-                    Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC),
-                    "AuditionGlassStudio"
-                )
+                val dir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC), "AuditionGlassStudio")
                 if (!dir.exists()) dir.mkdirs()
                 val file = File(dir, safeName)
                 FileOutputStream(file).use { out ->
@@ -241,7 +243,7 @@ class StudioIoManager(private val context: Context) {
         header.put("WAVE".toByteArray())
         header.put("fmt ".toByteArray())
         header.putInt(16)
-        header.putShort(1) // PCM
+        header.putShort(1)
         header.putShort(channels.toShort())
         header.putInt(sampleRate)
         header.putInt(byteRate)
@@ -252,13 +254,34 @@ class StudioIoManager(private val context: Context) {
         return header.array()
     }
 
-    // 4. Adobe Audition Style Waveform Editing Tools
-    fun trimAudio(pcm: FloatArray, startRatio: Float, endRatio: Float): FloatArray {
+    // Pro Waveform Editing Operations
+    fun trimSelection(pcm: FloatArray, startRatio: Float, endRatio: Float): FloatArray {
         if (pcm.isEmpty()) return pcm
         val s = (startRatio.coerceIn(0f, 1f) * pcm.size).toInt()
         val e = (endRatio.coerceIn(0f, 1f) * pcm.size).toInt()
-        if (e <= s + 100) return pcm
+        if (e <= s + 200) return pcm
         return pcm.copyOfRange(s, e)
+    }
+
+    fun cutSelection(pcm: FloatArray, startRatio: Float, endRatio: Float): FloatArray {
+        if (pcm.isEmpty()) return pcm
+        val s = (startRatio.coerceIn(0f, 1f) * pcm.size).toInt()
+        val e = (endRatio.coerceIn(0f, 1f) * pcm.size).toInt()
+        if (e <= s + 200 || (s == 0 && e >= pcm.size)) return pcm
+        val newSize = pcm.size - (e - s)
+        val out = FloatArray(newSize)
+        System.arraycopy(pcm, 0, out, 0, s)
+        System.arraycopy(pcm, e, out, s, pcm.size - e)
+        return out
+    }
+
+    fun silenceSelection(pcm: FloatArray, startRatio: Float, endRatio: Float): FloatArray {
+        if (pcm.isEmpty()) return pcm
+        val out = pcm.copyOf()
+        val s = (startRatio.coerceIn(0f, 1f) * pcm.size).toInt()
+        val e = (endRatio.coerceIn(0f, 1f) * pcm.size).toInt()
+        for (i in s until e.coerceAtMost(out.size)) out[i] = 0f
+        return out
     }
 
     fun applyFadeInOut(pcm: FloatArray, fadeSamples: Int): FloatArray {
