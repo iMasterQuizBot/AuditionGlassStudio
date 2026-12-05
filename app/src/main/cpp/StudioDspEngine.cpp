@@ -18,12 +18,14 @@ public:
     }
 
     void setVocalBuffer(const float* data, size_t length, int sr) {
+        stopPlayback();
         std::lock_guard<std::mutex> lock(bufferMutex);
         vocalTrack.assign(data, data + length);
-        sampleRate = sr;
+        sampleRate = sr > 0 ? sr : 48000;
         playhead.store(0);
-        dspChain.prepare(static_cast<double>(sr));
+        dspChain.prepare(static_cast<double>(sampleRate));
         dspChain.updateParameters(currentParams);
+        meters.reset();
     }
 
     void setBgmBuffer(const float* data, size_t length) {
@@ -44,6 +46,11 @@ public:
 
     bool startPlayback() {
         stopPlayback();
+        dspChain.resetState();
+        {
+            std::lock_guard<std::mutex> pLock(paramMutex);
+            dspChain.updateParameters(currentParams);
+        }
         oboe::AudioStreamBuilder builder;
         builder.setDirection(oboe::Direction::Output)
                ->setPerformanceMode(oboe::PerformanceMode::LowLatency)
@@ -67,12 +74,14 @@ public:
             outputStream->close();
             outputStream.reset();
         }
+        meters.reset();
     }
 
     void seekTo(size_t sampleIndex) {
         std::lock_guard<std::mutex> lock(bufferMutex);
         if (!vocalTrack.empty()) {
             playhead.store(std::min(sampleIndex, vocalTrack.size() - 1));
+            dspChain.resetState();
         }
     }
 
@@ -84,7 +93,6 @@ public:
 
     bool getIsPlaying() const { return isPlaying.load(); }
 
-    // Offline Super-Fast Studio Render for WAV Export
     std::vector<float> renderOffline() {
         std::lock_guard<std::mutex> lock(bufferMutex);
         if (vocalTrack.empty()) return {};
@@ -101,12 +109,9 @@ public:
 
         for (size_t i = 0; i < vocalTrack.size(); ++i) {
             float processed = offlineChain.processVocalSample(vocalTrack[i], nullptr);
-            if (hasBgm) {
-                float bgmSample = bgmTrack[i % bgmTrack.size()];
-                rendered[i] = offlineChain.mixWithBgm(processed, bgmSample);
-            } else {
-                rendered[i] = processed;
-            }
+            rendered[i] = hasBgm
+                ? offlineChain.mixWithBgm(processed, bgmTrack[i % bgmTrack.size()])
+                : processed;
         }
         return rendered;
     }
@@ -134,7 +139,7 @@ public:
 
         for (int32_t i = 0; i < numFrames; ++i) {
             if (pos >= total) {
-                pos = 0; // Loop smoothly or stop
+                pos = 0;
                 isPlaying.store(false);
                 std::fill(out + i * 2, out + numFrames * 2, 0.0f);
                 break;
@@ -142,8 +147,8 @@ public:
             float vocal = dspChain.processVocalSample(vocalTrack[pos], &meters);
             float finalSample = hasBgm ? dspChain.mixWithBgm(vocal, bgmTrack[pos % bgmTrack.size()]) : vocal;
 
-            out[i * 2]     = finalSample; // Left
-            out[i * 2 + 1] = finalSample; // Right
+            out[i * 2]     = finalSample;
+            out[i * 2 + 1] = finalSample;
             pos++;
         }
         playhead.store(pos);
@@ -242,10 +247,10 @@ Java_com_studio_auditionglass_NativeAudioEngine_updateAllParams(
     JNIEnv* env, jobject,
     jboolean noiseEn, jfloat hpfHz, jfloat noiseThresh, jfloat noiseAmt,
     jboolean eqEn, jfloatArray eqGains,
-    jboolean deEssEn, jfloat deEssAmt,
+    jboolean deEssEn, jfloat deEssFreq, jfloat deEssAmt,
     jboolean compEn, jfloat compThresh, jfloat compRatio, jfloat compMakeup,
     jboolean exciterEn, jfloat airAmt, jfloat warmthAmt,
-    jboolean reverbEn, jfloat reverbMix, jfloat reverbDecay, jfloat delayMix,
+    jboolean reverbEn, jfloat reverbMix, jfloat reverbDecay, jfloat delayMix, jfloat delayTimeMs,
     jboolean limiterEn, jfloat masterGainDb,
     jfloat vocalVol, jfloat bgmVol, jboolean autoDuck, jfloat duckAmt,
     jboolean masterBypass
@@ -265,6 +270,7 @@ Java_com_studio_auditionglass_NativeAudioEngine_updateAllParams(
     }
 
     p.deEsserEnabled = deEssEn;
+    p.deEsserFreqHz = deEssFreq;
     p.deEsserAmount = deEssAmt;
 
     p.compEnabled = compEn;
@@ -280,6 +286,7 @@ Java_com_studio_auditionglass_NativeAudioEngine_updateAllParams(
     p.reverbMix = reverbMix;
     p.reverbDecay = reverbDecay;
     p.delayMix = delayMix;
+    p.delayTimeMs = delayTimeMs;
 
     p.limiterEnabled = limiterEn;
     p.masterGainDb = masterGainDb;
