@@ -11,46 +11,61 @@
 
 struct StudioDspParams {
     // 1. Clarity Multi-Band Spectral Denoiser & Rumble Filter
-    bool noiseGateEnabled = true;
+    bool noiseGateEnabled = false;
     float hpfFreqHz = 80.0f;
-    float noiseThresholdDb = -40.0f;
-    float noiseReductionAmt = 0.80f;
+    float noiseThresholdDb = -42.0f;
+    float noiseReductionAmt = 0.75f;
 
     // 2. 8-Band Interactive Parametric EQ
-    bool eqEnabled = true;
-    float eqGainDb[8] = {-1.0f, 2.5f, -3.0f, -1.0f, 1.5f, 3.0f, 1.5f, 2.5f};
+    bool eqEnabled = false;
+    float eqGainDb[8] = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
 
     // 3. Split-Band De-Esser
-    bool deEsserEnabled = true;
+    bool deEsserEnabled = false;
     float deEsserFreqHz = 6500.0f;
     float deEsserAmount = 0.45f;
 
     // 4. CLA-76 / RVox Dual Compressor
-    bool compEnabled = true;
+    bool compEnabled = false;
     float compThresholdDb = -18.0f;
-    float compRatio = 4.5f;
+    float compRatio = 4.0f;
     float compAttackMs = 6.0f;
     float compReleaseMs = 100.0f;
-    float compMakeupDb = 4.0f;
+    float compMakeupDb = 3.0f;
 
     // 5. Aphex Fresh Air & Analog Tube Warmth
-    bool exciterEnabled = true;
-    float airAmount = 0.40f;
-    float tubeWarmth = 0.30f;
+    bool exciterEnabled = false;
+    float airAmount = 0.45f;
+    float tubeWarmth = 0.35f;
 
-    // 6. H-Reverb & Stereo Delay
-    bool reverbEnabled = true;
+    // 6. Deep Voice & Sub-Bass Resonator (Bigg Boss / Trailer)
+    bool deepVoiceEnabled = false;
+    float deepSubAmount = 0.50f;       // 0.0 to 2.0 (Sub-harmonic bass)
+    float deepChestDb = 6.0f;          // 0dB to +18dB (95Hz Chest Boom)
+
+    // 7. Bigg Boss Ultra-Crisp Air & Presence
+    bool crispAirEnabled = false;
+    float crispPresence = 0.50f;       // 0.0 to 2.0 (4.2kHz Bite)
+    float crispAir = 0.60f;            // 0.0 to 2.0 (12kHz+ Silk Air)
+
+    // 8. Analog Tape Saturation & Stereo Body
+    bool tapeEnabled = false;
+    float tapeDrive = 0.40f;           // 0.0 to 2.0
+    float stereoWidth = 0.35f;         // 0.0 to 1.0 (Haas Stereo Widener)
+
+    // 9. H-Reverb & Stereo Delay
+    bool reverbEnabled = false;
     float reverbMix = 0.12f;
     float reverbDecay = 0.50f;
     float delayMix = 0.0f;
     float delayTimeMs = 240.0f;
 
-    // 7. L2 Broadcast Limiter & Master
-    bool limiterEnabled = true;
-    float masterGainDb = 1.5f;
+    // 10. L2 Broadcast Limiter & Master
+    bool limiterEnabled = false;
+    float masterGainDb = 0.0f;
     float limiterCeilingDb = -0.3f;
 
-    // 8. Multi-Track BGM & Auto-Ducking
+    // 11. Multi-Track BGM & Auto-Ducking
     float vocalVolume = 1.0f;
     float bgmVolume = 0.35f;
     bool autoDuckEnabled = true;
@@ -73,6 +88,14 @@ struct LiveMeters {
 
 class Biquad64 {
 public:
+    void setLowPass(double sr, double freq, double q) {
+        freq = std::clamp(freq, 20.0, sr * 0.45);
+        double w0 = 2.0 * M_PI * freq / sr;
+        double alpha = std::sin(w0) / (2.0 * q);
+        double cosw0 = std::cos(w0);
+        setCoeffs((1.0 - cosw0) * 0.5, 1.0 - cosw0, (1.0 - cosw0) * 0.5, 1.0 + alpha, -2.0 * cosw0, 1.0 - alpha);
+    }
+
     void setHighPass(double sr, double freq, double q) {
         freq = std::clamp(freq, 20.0, sr * 0.45);
         double w0 = 2.0 * M_PI * freq / sr;
@@ -248,8 +271,14 @@ public:
         reverb.prepare(sr);
         delayBuffer.assign(static_cast<size_t>(sr * 1.0), 0.0);
         delayWriteIdx = 0;
+        haasBuffer.assign(static_cast<size_t>(sr * 0.015), 0.0); // 15ms Haas Stereo Widener
+        haasIdx = 0;
+
         airFilter.setHighPass(sr, 7000.0, 0.707);
-        warmthLowBand.setPeaking(sr, 180.0, 0.9, 3.5);
+        crispAirHpf.setHighPass(sr, 9500.0, 0.8);
+        subInputLp.setLowPass(sr, 165.0, 0.707);
+        subOutputLp.setLowPass(sr, 95.0, 0.9);
+        subOutputHp.setHighPass(sr, 42.0, 0.707);
         resetState();
     }
 
@@ -261,10 +290,19 @@ public:
         airFilter.reset();
         airShelf.reset();
         warmthLowBand.reset();
+        deepChestEq.reset();
+        subInputLp.reset();
+        subOutputLp.reset();
+        subOutputHp.reset();
+        crispPresenceEq.reset();
+        crispAirHpf.reset();
+        crispAirShelf.reset();
         reverb.reset();
         std::fill(delayBuffer.begin(), delayBuffer.end(), 0.0);
+        std::fill(haasBuffer.begin(), haasBuffer.end(), 0.0);
         gateEnv = 0.0; gateGainSmooth = 1.0;
         compEnvDb = 0.0; deEssEnv = 0.0; limiterEnv = 1.0; duckEnv = 0.0;
+        subPhaseSign = 1.0; prevLowSample = 0.0;
     }
 
     void updateParameters(const StudioDspParams& p) {
@@ -276,8 +314,12 @@ public:
         eqBands[7].setHighShelf(sampleRate, freqs[7], p.eqGainDb[7]);
 
         sibilanceBand.setBandPass(sampleRate, p.deEsserFreqHz, 2.4);
-        airShelf.setHighShelf(sampleRate, 8000.0, p.airAmount * 11.0);
-        warmthLowBand.setPeaking(sampleRate, 170.0, 0.9, p.tubeWarmth * 5.0);
+        airShelf.setHighShelf(sampleRate, 8000.0, p.airAmount * 9.0);
+        warmthLowBand.setPeaking(sampleRate, 170.0, 0.9, p.tubeWarmth * 4.5);
+
+        deepChestEq.setPeaking(sampleRate, 95.0, 1.0, p.deepChestDb);
+        crispPresenceEq.setPeaking(sampleRate, 4200.0, 1.3, p.crispPresence * 7.5);
+        crispAirShelf.setHighShelf(sampleRate, 11500.0, p.crispAir * 8.5);
 
         compAttackCoeff  = std::exp(-1.0 / (std::max(1.0f, p.compAttackMs) * 0.001 * sampleRate));
         compReleaseCoeff = std::exp(-1.0 / (std::max(10.0f, p.compReleaseMs) * 0.001 * sampleRate));
@@ -319,7 +361,23 @@ public:
             for (int i = 0; i < 8; ++i) x = eqBands[i].process(x);
         }
 
-        // 3. Split-Band De-Esser (Sibilance Control)
+        // 3. Deep Voice & Sub-Bass Resonator (Bigg Boss / Film Trailer Depth)
+        if (params.deepVoiceEnabled) {
+            x = deepChestEq.process(x);
+            if (params.deepSubAmount > 0.01f) {
+                double low = subInputLp.process(x);
+                // Zero-crossing octave divider for natural sub-harmonic chest bass
+                if (prevLowSample <= 0.0 && low > 0.0) {
+                    subPhaseSign = -subPhaseSign;
+                }
+                prevLowSample = low;
+                double subRaw = std::abs(low) * subPhaseSign;
+                double subSmooth = subOutputHp.process(subOutputLp.process(subRaw));
+                x += subSmooth * (params.deepSubAmount * 0.85);
+            }
+        }
+
+        // 4. Split-Band De-Esser (Sibilance Control)
         if (params.deEsserEnabled && params.deEsserAmount > 0.01f) {
             double sib = sibilanceBand.process(x);
             double absSib = std::abs(sib);
@@ -330,7 +388,7 @@ public:
             }
         }
 
-        // 4. CLA-76 / RVox Dual Compressor
+        // 5. CLA-76 / RVox Dual Compressor
         if (params.compEnabled) {
             double inDb = 20.0 * std::log10(std::abs(x) + 1e-12);
             double overDb = inDb - params.compThresholdDb;
@@ -344,21 +402,40 @@ public:
             meters->gainReductionDb.store(0.0f, std::memory_order_relaxed);
         }
 
-        // 5. Aphex Fresh Air & Analog Tube Warmth
+        // 6. Bigg Boss Ultra-Crisp Air & Presence Exciter
+        if (params.crispAirEnabled) {
+            x = crispPresenceEq.process(x);
+            if (params.crispAir > 0.01f) {
+                double ultraHighs = crispAirHpf.process(x);
+                double crispHarmonics = std::tanh(ultraHighs * (1.0 + params.crispAir * 4.0));
+                x += crispHarmonics * (params.crispAir * 0.42);
+                x = crispAirShelf.process(x);
+            }
+        }
+
+        // 7. Aphex Fresh Air & Analog Tube Warmth
         if (params.exciterEnabled) {
             if (params.tubeWarmth > 0.01f) {
-                double drive = 1.0 + params.tubeWarmth * 3.2;
+                double drive = 1.0 + params.tubeWarmth * 3.0;
                 double warm = std::tanh(x * drive) / std::tanh(drive);
-                x = warmthLowBand.process(x * (1.0 - params.tubeWarmth * 0.55) + warm * (params.tubeWarmth * 0.55));
+                x = warmthLowBand.process(x * (1.0 - params.tubeWarmth * 0.5) + warm * (params.tubeWarmth * 0.5));
             }
             if (params.airAmount > 0.01f) {
                 double highs = airFilter.process(x);
-                x += std::tanh(highs * (1.0 + params.airAmount * 4.5)) * (params.airAmount * 0.45);
+                x += std::tanh(highs * (1.0 + params.airAmount * 4.0)) * (params.airAmount * 0.40);
                 x = airShelf.process(x);
             }
         }
 
-        // 6. H-Reverb & Stereo Delay
+        // 8. Analog Tape & Console Saturation
+        if (params.tapeEnabled && params.tapeDrive > 0.01f) {
+            double drive = 1.0 + params.tapeDrive * 3.5;
+            // Asymmetric tape curve for even + odd film harmonics
+            double sat = std::tanh((x + 0.04 * x * x) * drive) / std::tanh(drive);
+            x = x * 0.35 + sat * 0.65;
+        }
+
+        // 9. H-Reverb & Stereo Delay
         if (params.reverbEnabled) {
             if (params.delayMix > 0.005f && !delayBuffer.empty()) {
                 size_t dSamp = std::clamp(static_cast<size_t>(params.delayTimeMs * 0.001 * sampleRate), static_cast<size_t>(64), delayBuffer.size() - 1);
@@ -374,7 +451,7 @@ public:
             }
         }
 
-        // 7. L2 Broadcast Brickwall Limiter
+        // 10. L2 Broadcast Brickwall Limiter
         x *= std::pow(10.0, params.masterGainDb / 20.0) * params.vocalVolume;
         if (params.limiterEnabled) {
             double ceiling = std::pow(10.0, params.limiterCeilingDb / 20.0);
@@ -390,6 +467,18 @@ public:
             meters->outputPeak.store(std::max(static_cast<float>(std::abs(x)), curOut * 0.9992f), std::memory_order_relaxed);
         }
         return static_cast<float>(x);
+    }
+
+    // Haas Stereo Widener for Right Channel (Makes Mono Mobile Mic sound Huge & Cinematic)
+    inline float getRightChannel(float monoProcessed) {
+        if (!params.tapeEnabled || params.masterBypass || params.stereoWidth < 0.01f || haasBuffer.empty()) {
+            return monoProcessed;
+        }
+        double delayed = haasBuffer[haasIdx];
+        haasBuffer[haasIdx] = static_cast<double>(monoProcessed);
+        haasIdx = (haasIdx + 1) % haasBuffer.size();
+        double w = std::clamp(static_cast<double>(params.stereoWidth), 0.0, 1.0) * 0.55;
+        return static_cast<float>(monoProcessed * (1.0 - w) + delayed * w);
     }
 
     inline float mixWithBgm(float processedVocal, float bgmSample) {
@@ -409,8 +498,11 @@ private:
     MultiBandSpectralDenoiser denoiser;
     std::array<Biquad64, 8> eqBands;
     Biquad64 sibilanceBand, airFilter, airShelf, warmthLowBand;
+    Biquad64 deepChestEq, subInputLp, subOutputLp, subOutputHp;
+    Biquad64 crispPresenceEq, crispAirHpf, crispAirShelf;
     StudioReverb reverb;
-    std::vector<double> delayBuffer;
-    size_t delayWriteIdx = 0;
+    std::vector<double> delayBuffer, haasBuffer;
+    size_t delayWriteIdx = 0, haasIdx = 0;
     double gateEnv = 0.0, gateGainSmooth = 1.0, compEnvDb = 0.0, compAttackCoeff = 0.99, compReleaseCoeff = 0.999, deEssEnv = 0.0, limiterEnv = 1.0, duckEnv = 0.0;
+    double subPhaseSign = 1.0, prevLowSample = 0.0;
 };
